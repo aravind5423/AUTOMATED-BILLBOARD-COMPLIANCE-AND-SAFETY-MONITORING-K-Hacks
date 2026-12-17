@@ -2,6 +2,7 @@
 import { $, $$, api, html, icon, metres, raw, size as bySize, stateIcon, stateTag } from '/shared/app.js';
 import { atBoard } from './flow.js';
 import { FRAMES } from '/shared/structure.js';
+import { vehicleCheck } from './traffic.js';
 import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
 
 const wanted = new URLSearchParams(location.search).get('board');
@@ -193,7 +194,7 @@ function drawSide(list) {
         <li>${heightWords()}</li>
         <li>Flyover heights are estimates. A technician can record supports and bearing on a visit. Otherwise the model uses board width and nearby roads.</li>
         <li>Frame type changes the mass distribution and where the posts can hit. It does not establish the strength of the base.</li>
-        <li>Cars are only there for scale. Only mapped trees are shown.</li></ul>
+        <li>Cars and buses follow synthetic routes. The replay stops traffic at first contact. Only mapped trees are shown.</li></ul>
       <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
     <section class="run"><button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
 
@@ -330,8 +331,10 @@ function start() {
   stop();
   const o = outcome;
   run = { ...plan({ peak: s.peak, fails: o.square, boost: o.boost, facing: street.facing, from: s.from,
-    size: o.size, frame: s.frame, mass: s.mass, stopAt: o.under.stopAt, contact: o.under.contact }),
+    size: o.size, frame: s.frame, mass: s.mass, stopAt: o.under.stopAt, contact: o.under.contact,
+    intercept: vehicleCheck(scene.vehicles, o.size, s.frame, o.towards) }),
     t: 0, playing: true, pace: 1 };
+  scene.replay(run);
   const box = $('#player');
   box.hidden = false;
   box.innerHTML = String(html`<div class="now"><b class="num" data-now></b><b class="num" data-load></b><span class="said" data-said></span></div>
@@ -349,6 +352,7 @@ function start() {
 }
 function stop() {
   run = null;
+  scene.replay(null);
   $('#player').hidden = true;
   if ($('[data-run] span')) $('[data-run] span').textContent = 'Run the storm';
   scene.setTilt(0); scene.setWind(s.peak); scene.setDanger(outcome?.share ?? 0);
@@ -363,7 +367,8 @@ function tick(dt) {
   const box = $('#player');
   $('[data-now]', box).innerHTML = `${Math.round(now.wind)} <small>km/h</small>`;
   $('[data-load]', box).innerHTML = `${Math.round(now.load * 100)}% <small>of its limit</small>`;
-  const where = outcome.under.buildings.length && outcome.under.stopAt < 1.5 ? 'It comes to rest on a building' : outcome.under.roads.length ? `It lands on ${outcome.under.roads[0].road.name ? plain(outcome.under.roads[0].road.name) : 'the road'}` : 'It lands beside the road';
+  const where = run.impact?.type === 'vehicle' ? `Contact with a simulated ${run.impact.kind}`
+    : run.impact?.type === 'building' ? 'Contact with a building' : outcome.under.roads.length ? 'Ground contact across a mapped route' : 'Ground contact beside the road';
   const words = down ? where : broke ? `The base gives way at ${Math.round(run.at(run.brokeAt).wind)} km/h` : run.t >= run.seconds ? 'The board stands through the peak' : now.load >= 0.64 ? 'Close to its limit' : 'The wind is rising';
   const said = $('[data-said]', box);
   if (said.textContent !== words) { said.textContent = words; said.classList.toggle('bad', broke || now.load >= 0.64); if (broke || run.t >= run.seconds) say(words); }

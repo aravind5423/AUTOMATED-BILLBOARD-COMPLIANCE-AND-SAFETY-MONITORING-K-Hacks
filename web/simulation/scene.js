@@ -5,6 +5,8 @@
 import * as T from './vendor/three.min.js';
 import { windAt } from './flow.js';
 import { heading, posts, postRadius } from './physics.js';
+import { traffic } from './traffic.js';
+import { fleet } from './vehicles.js';
 
 const REACH = 150; // metres shown around the board
 const INK = '#211a14', ORANGE = '#f76b2d', RED = '#cf1020';
@@ -298,34 +300,10 @@ export function createScene(host, { street, board, onPick }) {
     names.add(m);
   }
 
-  /* ---------- A little traffic, for scale. These cars are not data ---------- */
-  const lanes = wide.filter((r) => lengthOf(r.p) > 60).slice(0, 8);
-  const cars = [];
-  if (lanes.length) {
-    const tones = ['#f3eee4', '#c9cdd0', '#4f5357', '#b8432f', '#e0b23c', '#39606f'];
-    for (let i = 0; i < 16; i++) {
-      const r = lanes[i % lanes.length], car = new T.Group(), bus = i % 7 === 3;
-      const [l, w, h] = bus ? [10.5, 2.5, 2.7] : [4.2, 1.8, 0.75];
-      const body = new T.Mesh(new T.BoxGeometry(l, h, w), paint(bus ? '#2d7a56' : tones[i % 6])); body.position.y = h / 2 + 0.35;
-      car.add(body);
-      if (!bus) { const cab = new T.Mesh(new T.BoxGeometry(2.1, 0.6, 1.6), paint('#37383a')); cab.position.set(-0.2, 1.35, 0); car.add(cab); }
-      scene.add(car);
-      const back = !r.oneway && i % 2 === 1, line = back ? [...r.p].reverse() : r.p;
-      cars.push({ car, line, L: lengthOf(line), d: (i * 47) % lengthOf(line), pace: 7 + (i * 1.7) % 4, side: r.oneway ? ((i % 2) - 0.5) * r.width / 2 : r.width / 4 });
-    }
-  }
-  function drive(seconds) {
-    for (const c of cars) {
-      c.d = (c.d + c.pace * seconds) % c.L;
-      let left = c.d, i = 1;
-      while (i < c.line.length - 1) { const l = Math.hypot(c.line[i][0] - c.line[i - 1][0], c.line[i][1] - c.line[i - 1][1]); if (left <= l) break; left -= l; i++; }
-      const [a, b] = [c.line[i - 1], c.line[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      const x = a[0] + u[0] * left - u[1] * c.side, y = a[1] + u[1] * left + u[0] * c.side; // keep left
-      c.car.position.set(x, 0.2, -y);
-      c.car.rotation.y = Math.atan2(u[1], u[0]);
-      c.car.visible = Math.hypot(x, y) < REACH + 4;
-    }
-  }
+  /* ---------- Synthetic traffic ---------- */
+  const vehicles = traffic(wide);
+  const drive = fleet(scene, vehicles, REACH);
+  let elapsed = 0, replay = null;
   drive(0);
 
   /* ---------- The board ---------- */
@@ -661,7 +639,13 @@ export function createScene(host, { street, board, onPick }) {
     camera.position.y = Math.max(1.2, camera.position.y);
     before(dt);
     if (flow && wind.visible && dt) blow(still.matches ? 0 : dt);
-    if (dt && !still.matches && tilt < 0.1) drive(dt);
+    if (replay) {
+      const down = replay.impact && replay.t >= replay.landedAt;
+      drive(down ? replay.landedAt : replay.t, down ? replay.impact.vehicle : null);
+    } else if (!still.matches) {
+      elapsed += dt;
+      drive(elapsed);
+    }
     measures.visible = layers.sizes && tilt < 0.06;
     const bearing = controls.getAzimuthalAngle();
     for (const n of names.children) n.rotation.y = n.userData.way + (Math.cos(n.userData.way - bearing) < 0 ? Math.PI : 0);
@@ -673,6 +657,8 @@ export function createScene(host, { street, board, onPick }) {
   return {
     setSize, setFlow, setFall, setTilt, views: Object.keys(views), boardSpot, onScreen, moveBy,
     setWind(kmh) { speed = kmh; },
+    vehicles,
+    replay(value) { replay = value; if (!value) drive(elapsed); },
     /** How worrying the fall zone looks: 0 hides the fill, 1 is full red. */
     setDanger(share) { zone.material.opacity = 0.08 + 0.34 * Math.min(1, share); ring.material.color.set(share >= 0.64 ? RED : ORANGE); },
     look(name, seconds) { fly(views[name](), seconds); },
