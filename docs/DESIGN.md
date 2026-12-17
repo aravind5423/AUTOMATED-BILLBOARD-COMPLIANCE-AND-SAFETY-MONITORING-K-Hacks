@@ -64,6 +64,8 @@ Each state has its own shape, words and colour. Orange is never a state.
 ### Motion
 
 * Only to show what changed, under 200 ms. Off for people who ask for less motion.
+* Two exceptions: the red ring around a board at risk pulses slowly, because it must be noticed, and
+  the street simulation moves, because movement is what it shows.
 
 ## Building a page
 

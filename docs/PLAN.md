@@ -41,6 +41,7 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | API for the three interfaces | `backend/hoarding/api.py` |
 | Real streets around every sample board, from OpenStreetMap and Google heights | `backend/hoarding/streets.py` |
 | Forecast checked every 15 minutes, boards at risk flagged, practice storms | `backend/hoarding/wind.py` |
+| City map with small 3D boards, risk areas in red, alert banner, practice storms | `web/corporation/map.js`, `wind.js` |
 | Background map of Chennai that works offline | `backend/hoarding/tiles.py` |
 | Street simulation: wind around real buildings, storms, the fall | `web/simulation/` |
 | First wind tunnel on an invented street, with the Ghatkopar replay | `web/tunnel/` |
@@ -439,3 +440,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Map references received: flat city map, Apple Maps style streets with plain blocks |
 | 17 Dec 2026 | Real streets, automatic wind alerts and the street simulation built |
 | 17 Dec 2026 | Wind method changed from lattice Boltzmann to Röckle: faster and no drift |
+| 17 Dec 2026 | City map built. Gate B passes in a browser: pick a board on the map, see wind hit it on its own street |
