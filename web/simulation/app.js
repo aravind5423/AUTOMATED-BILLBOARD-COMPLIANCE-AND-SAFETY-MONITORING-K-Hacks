@@ -72,12 +72,12 @@ function verdict(o) {
   const [state, words] = WORDS[o.level], at = Math.min(100, s.peak / MOST * 100), end = Math.min(100, o.fails / MOST * 100);
   const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
   const close = Math.abs(at - end) < 24;
-  return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${words}</span></p>
+  return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${o.known ? words : `${words}, if we suppose right`}</span></p>
     <p>${first} ${o.level === 'falls' ? `It gives way at about ${Math.round(o.fails)} km/h.` : ''}</p>
     <div class="gauge" role="img" aria-label="Storm peak ${s.peak} km/h. Expected to fall at ${Math.round(o.fails)} km/h." style="--watch:${end * 0.6}%;--risk:${end * 0.8}%;--fall:${end}%">
       <div class="track"></div><i style="left:${at}%"></i><span class="a" style="left:${Math.max(13, Math.min(87, at))}%">Peak ${s.peak}</span>
       ${o.fails < MOST ? html`<span class="b" style="left:${Math.max(16, Math.min(84, end))}%">Falls at ${Math.round(o.fails)} km/h</span>` : html`<span class="b" style="left:auto;right:0;transform:none;color:var(--soft)">Beyond ${MOST} km/h</span>`}</div>
-    ${!o.known && html`<p class="note small">Nobody holds a stability certificate for this board, so its strength is unknown. Set what you suppose below.</p>`}`;
+    ${!o.known && html`<p class="note small">This is a what if. The board has no stability certificate, so its strength is unknown.${choices.example ? ' Nobody has measured it either, so the size is only an example.' : ''} Set both under The board.</p>`}`;
 }
 function streetWords() {
   if (!flow) return 'Working out the wind between the buildings.';
@@ -230,7 +230,7 @@ function update() {
   if ($('[data-supposed]')) $('[data-supposed]').textContent = `${s.supposed} km/h`;
   $('[data-reach]').textContent = `It would fall to the ${compass(o.towards)} and reach ${metres(o.size.gap + o.size.height)}. On that ground:`;
   $('[data-hits]').innerHTML = String(html`${hits(o).map(([i, words]) => html`<li>${raw(icon(i, 22))}<span>${words}</span></li>`)}`);
-  for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${bySize(o.size.width, o.size.height)}`, licence: o.known ? `Licensed ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
+  for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${choices.example && s.size === 'now' ? 'example size' : bySize(o.size.width, o.size.height)}`, licence: o.known ? `Licensed ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
 }
 
 /* ---------- The run ---------- */
@@ -347,7 +347,7 @@ async function begin() {
   const m = board.measured, c = board.certificate;
   const licensed = c && { width: c.width_m, height: c.height_m, gap: c.clear_m };
   const measured = m && { width: m.width_m.value, height: m.height_m.value, gap: m.clear_m.value };
-  choices = { licensed, measured: Boolean(measured), now: measured ?? licensed ?? { width: 6, height: 3, gap: 3 } };
+  choices = { licensed, measured: Boolean(measured), example: !measured && !licensed, now: measured ?? licensed ?? { width: 6, height: 3, gap: 3 } };
   sample = Boolean(board.sample);
   document.title = `${board.id}, street simulation`;
   await document.fonts.load('600 40px "Anek Latin"').catch(() => {}); // street names are drawn with it
