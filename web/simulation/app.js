@@ -15,9 +15,9 @@ const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', fal
 /** Street names without the extra parts maps add. Same as in scene.js, which loads later. */
 const plain = (name) => name.replace(/\s*\(.*\)/, '').replace(/\s*-\s*/g, ' ');
 
-let board, street, wind, scene, choices, sample;
+let board, street, wind, scene, choices, sample, forecast;
 // What the person has chosen. fromSet means they picked the direction themselves.
-const s = { storm: 'forecast', peak: 60, from: 0, fromSet: false, strength: 100, size: 'now', custom: null, supposed: 110 };
+const s = { storm: null, peak: 60, from: 0, rain: 0, when: '', strength: 100, size: 'now', custom: null, supposed: 110 };
 let flow = null, effect = 1, outcome = null, run = null;
 let original;
 const supportSource = () => street.facing !== original.facing || s.frame !== original.frame ? 'Scenario' : board.structure ? 'Technician visit' : 'Assumed';
@@ -45,20 +45,26 @@ function work() {
 const worker = new Worker(new URL('flow-worker.js', import.meta.url), { type: 'module' });
 const solved = new Map();
 let asked = null;
+const flowKey = () => Math.round(s.from / 5) * 5 % 360;
 function askFlow() {
-  const key = Math.round(s.from / 5) * 5 % 360;
+  const key = flowKey();
   if (solved.has(key)) { useFlow(solved.get(key)); return; }
-  if (asked !== null) { asked = key; return; } // one at a time, newest wins
+  flow = null;
+  effect = 1;
+  scene.setFlow(null);
+  update();
+  if (asked !== null) return;
   asked = key;
   worker.postMessage({ buildings: street.buildings.map(({ p, h }) => ({ p, h })), from: key });
 }
 worker.onmessage = ({ data }) => {
   solved.set(data.from, data);
   if (solved.size > 24) solved.delete(solved.keys().next().value);
-  const next = asked === data.from ? null : asked;
   asked = null;
-  if (next === null) useFlow(data); else askFlow();
+  if (data.from === flowKey()) useFlow(data);
+  else if (flow?.from !== flowKey()) askFlow();
 };
+worker.onerror = () => sorry('The street wind calculation failed. Reload to try again.');
 function useFlow(f) {
   flow = f;
   effect = atBoard(f, { ...sizeNow(), facing: street.facing });
@@ -108,10 +114,32 @@ const facts = (o) => [
   ['Support model', supportSource()], ['Mass source', massSource()],
 ].filter(Boolean);
 
+const inChennai = (date) => new Date(date.getTime() + 330 * 60000).toISOString().slice(0, 16);
+const peakHour = () => forecast.hours.reduce((best, h) => !best || h.gust > best.gust ? h : best, null);
+function useHour(hour) {
+  s.storm = 'forecast';
+  s.when = hour.at.slice(0, 16);
+  s.peak = hour.gust;
+  s.rain = hour.precipitation_mm;
+  s.from = hour.from == null ? worstFrom() : Math.round(hour.from) % 360;
+}
+function preset(id) {
+  if (id === 'forecast') return useHour(peakHour());
+  s.storm = id;
+  s.peak = wind.storms.find(x => x.id === id).gust;
+  s.from = worstFrom();
+  s.rain = 0;
+}
+function manual(direction = false) {
+  s.storm = null;
+  if (direction) { if (run) stop(); askFlow(); }
+  else changed();
+}
+
 function drawSide(list) {
-  const forecast = wind.risks[board.id];
+  const peak = peakHour();
   const storms = [
-    ...(wind.mode === 'forecast' && forecast?.gust ? [{ id: 'forecast', name: 'Forecast', gust: forecast.gust, about: 'Peak in the next two days' }] : []),
+    ...(peak ? [{ id: 'forecast', name: 'Forecast peak', gust: peak.gust }] : []),
     ...wind.storms,
   ];
   side.innerHTML = String(html`
@@ -123,8 +151,19 @@ function drawSide(list) {
     <section class="verdict" data-verdict aria-label="Result"></section>
     <section><h2>Storm</h2>
       <div class="storms" role="radiogroup" aria-label="Storm" style="margin-top:10px">${storms.map((x) => html`<label><input type="radio" name="storm" value="${x.id}" data-gust="${x.gust}"><span>${x.name}</span><small>${x.gust} km/h</small></label>`)}</div>
+      <div class="stack setup">
+        ${peak && html`<label class="field">Local forecast hour<select id="hour"><option value="">Choose an hour</option>
+          ${forecast.hours.map(h => html`<option value="${h.at.slice(0, 16)}">${h.at.slice(5, 16).replace('T', ' ')} · ${h.gust} km/h · ${h.precipitation_mm ?? '?'} mm</option>`)}</select></label>`}
+        <label class="field">Scenario time in Chennai (IST)<input id="when" type="datetime-local" required></label>
+        <p class="hint" data-source></p>
+        <div class="pair">
+          <label class="field">Rain (mm in 1 h)<input id="rain" type="number" min="0" max="1000" step="any" placeholder="Unknown"></label>
+          <label class="field">Wind from (°)<input id="direction" type="number" min="0" max="359" required></label>
+        </div>
+        <p class="hint">Rain affects visibility in the scene. Set any loss of base strength separately.</p>
+      </div>
       <label class="slide" for="peak"><span>Strongest gust</span><span class="num" data-peak></span></label>
-      <input type="range" id="peak" min="20" max="${MOST}" step="1">
+      <input type="range" id="peak" min="0" max="${MOST}" step="0.1">
       <div class="dial">${dial()}<div class="stack" style="--gap:4px"><p class="strong" data-from></p>
         <button class="btn plain" style="margin-left:-12px" data-worst>Use the worst side</button></div></div>
       <p class="soft small" style="margin-top:10px" data-street></p></section>
@@ -159,8 +198,20 @@ function drawSide(list) {
     <section class="run"><button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
 
   $('#which').onchange = (e) => { location.search = `?board=${encodeURIComponent(e.target.value)}`; };
-  for (const r of $$('[name=storm]')) r.onchange = () => { s.storm = r.value; s.peak = Number(r.dataset.gust); if (!s.fromSet) s.from = usualFrom(); changed(); askFlow(); };
-  $('#peak').oninput = (e) => { s.peak = Number(e.target.value); s.storm = null; changed(); };
+  for (const r of $$('[name=storm]')) r.onclick = () => { stop(); preset(r.value); askFlow(); };
+  $('#hour')?.addEventListener('change', e => {
+    const hour = forecast.hours.find(h => h.at.slice(0, 16) === e.target.value);
+    if (!hour) return manual();
+    stop(); useHour(hour); askFlow();
+  });
+  for (const input of [$('#rain'), $('#when'), $('#direction')]) input.onchange = () => {
+    if (!input.reportValidity()) { update(); return; }
+    if (input.id === 'when') s.when = input.value;
+    if (input.id === 'rain') s.rain = input.value === '' ? null : input.valueAsNumber;
+    if (input.id === 'direction') s.from = input.valueAsNumber;
+    manual(input.id === 'direction');
+  };
+  $('#peak').oninput = (e) => { s.peak = Number(e.target.value); manual(); };
   $('#strength')?.addEventListener('input', (e) => { s.strength = Number(e.target.value); changed(); });
   $('#supposed')?.addEventListener('input', (e) => { s.supposed = Number(e.target.value); changed(); });
   $('#supports').onchange = e => { s.frame = e.target.value; resized(false); };
@@ -179,7 +230,7 @@ function drawSide(list) {
     resized();
   };
   for (const b of $$('[data-size]')) b.onclick = () => { s.size = b.dataset.size; s.custom ??= { ...choices.now }; resized(); };
-  $('[data-worst]').onclick = () => { s.fromSet = true; s.from = worstFrom(); changed(); askFlow(); };
+  $('[data-worst]').onclick = () => { s.from = worstFrom(); manual(true); };
   $('[data-run]').onclick = start;
   turnable($('[data-dial]'));
 }
@@ -187,7 +238,6 @@ const heightWords = () => {
   const n = street.buildings.length, sat = street.buildings.filter((b) => b.from === 'satellite').length, guess = street.buildings.filter((b) => b.from === 'guess').length;
   return `${sat} of ${n} building heights are measured from satellite images taken in 2023. ${guess ? `${guess} ${guess === 1 ? 'is an estimate' : 'are estimates'}.` : ''}`;
 };
-/** The forecast knows where the wind comes from. For other storms we show the worst side. */
 /** Straight at the front or the back, whichever would throw the board further onto the road. */
 function worstFrom() {
   const harm = (from) => {
@@ -197,7 +247,6 @@ function worstFrom() {
   const back = (street.facing + 180) % 360;
   return harm(back) > harm(street.facing) ? back : street.facing;
 }
-const usualFrom = () => s.storm === 'forecast' && wind.peak?.from !== null && wind.peak ? wind.peak.from : worstFrom();
 
 function drawCustom() {
   const box = $('[data-custom]');
@@ -223,7 +272,7 @@ function dial() {
     <g data-arrow><path d="M0 -52V-18M-8 -27L0 -16L8 -27" fill="none" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
 }
 function turnable(svg) {
-  const set = (d) => { s.fromSet = true; s.from = (Math.round(d / 5) * 5 + 360) % 360; changed(); askFlow(); };
+  const set = (d) => { s.from = (Math.round(d / 5) * 5 + 360) % 360; manual(true); };
   const follow = (e) => { const r = svg.getBoundingClientRect(); set(Math.atan2(e.clientX - r.left - r.width / 2, -(e.clientY - r.top - r.height / 2)) * 180 / Math.PI); };
   svg.onpointerdown = (e) => { svg.setPointerCapture(e.pointerId); follow(e); };
   svg.onpointermove = (e) => { if (svg.hasPointerCapture(e.pointerId)) follow(e); };
@@ -246,10 +295,21 @@ function resized(redraw = true) {
 function update() {
   const o = work();
   scene.setFall(o.towards, o.under.reach); scene.setDanger(o.share); if (!run) scene.setWind(s.peak);
-  $('[data-verdict]').innerHTML = String(verdict(o));
+  $('[data-verdict]').innerHTML = flow ? String(verdict(o)) : '<p>Calculating wind on this street…</p>';
+  $('[data-run]').disabled = !flow;
+  $('#rain').value = s.rain ?? '';
+  $('#direction').value = s.from;
+  $('#when').value = s.when;
+  const local = s.storm === 'forecast';
+  if ($('#hour')) $('#hour').value = local ? s.when : '';
+  const hour = local && forecast.hours.find(h => h.at.startsWith(s.when));
+  const source = local ? `Open Meteo grid forecast. Gust and precipitation cover the preceding hour.${hour.from == null ? ' Direction assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`
+    : `${s.storm ? 'Practice storm' : 'Custom projection'}. Changing the time labels the scenario.${!forecast.hours.length ? ' Local forecast unavailable.' : ''}`;
+  $('[data-source]').textContent = source;
+  $('#peak').max = Math.max(MOST, s.peak);
   $('[data-peak]').textContent = `${s.peak} km/h`;
   $('#peak').value = s.peak;
-  for (const r of $$('[name=storm]')) r.checked = r.value === s.storm;
+  for (const r of $$('[name=storm]')) r.checked = r.value === s.storm && (!local || peakHour().at.startsWith(s.when));
   $('[data-from]').textContent = `From the ${compass(s.from)}`;
   const d = $('[data-dial]');
   d.setAttribute('aria-valuenow', s.from); d.setAttribute('aria-valuetext', compass(s.from));
@@ -266,6 +326,7 @@ function update() {
 /* ---------- The run ---------- */
 
 function start() {
+  if (!flow || flow.from !== flowKey()) return;
   stop();
   const o = outcome;
   run = { ...plan({ peak: s.peak, fails: o.square, boost: o.boost, facing: street.facing, from: s.from,
@@ -373,7 +434,8 @@ async function begin() {
   try {
     list = await api('/boards');
     const id = wanted ?? 'TEY 0142';
-    [board, wind] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind')]);
+    [board, wind, forecast] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind'),
+      api(`/boards/${encodeURIComponent(id)}/forecast`).catch(() => ({ hours: [] }))]);
     street = await api(`/boards/${encodeURIComponent(id)}/street`);
   } catch (e) { sorry(e.message); return; }
   const m = board.measured, c = board.certificate;
@@ -400,9 +462,8 @@ async function begin() {
     return;
   }
   window.sim = { scene, s, get run() { return run; }, get outcome() { return outcome; } }; // for tests
-  if (wind.mode === 'practice') { s.storm = wind.storm; s.peak = wind.peak.gust; } else if (wind.risks[board.id]?.gust) s.peak = wind.risks[board.id].gust;
-  else { s.storm = 'vardah'; s.peak = wind.storms.find((x) => x.id === 'vardah').gust; }
-  s.from = Math.round(usualFrom());
+  s.when = inChennai(new Date());
+  preset(wind.mode === 'practice' ? wind.storm : peakHour() ? 'forecast' : 'vardah');
   scene.setSize(sizeNow(), licensed, s.frame);
   drawSide(list);
   drawTools();

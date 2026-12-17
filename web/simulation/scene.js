@@ -513,6 +513,9 @@ export function createScene(host, { street, board, onPick }) {
   /** A new wind field. Draws the speed map at the height of the middle of the board. */
   function setFlow(f) {
     flow = f;
+    wind.visible = Boolean(f) && layers.wind;
+    heat.visible = Boolean(f) && layers.speeds;
+    if (!f) return;
     const c = document.createElement('canvas'); c.width = f.nx; c.height = f.ny;
     const pen = c.getContext('2d'), image = pen.createImageData(f.nx, f.ny);
     const k = Math.min(f.nz - 1, Math.round((size.gap + size.height / 2) / f.cell - 0.5)), start = k * f.nx * f.ny;
@@ -664,7 +667,7 @@ export function createScene(host, { street, board, onPick }) {
     for (const n of names.children) n.rotation.y = n.userData.way + (Math.cos(n.userData.way - bearing) < 0 ? Math.PI : 0);
     renderer.render(scene, camera);
   }
-  const layers = { sizes: true };
+  const layers = { sizes: true, wind: true, speeds: false };
   fit();
 
   return {
@@ -676,8 +679,8 @@ export function createScene(host, { street, board, onPick }) {
     north() { const off = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target)); off.theta = 0; fly({ target: controls.target.clone(), eye: new T.Vector3().setFromSpherical(off).add(controls.target) }, 0.6); },
     get bearing() { return controls.getAzimuthalAngle() * 180 / Math.PI; },
     show(layer, on) {
-      if (layer === 'wind') wind.visible = on;
-      if (layer === 'speeds') heat.visible = on;
+      if (layer === 'wind') { layers.wind = on; wind.visible = on && Boolean(flow); }
+      if (layer === 'speeds') { layers.speeds = on; heat.visible = on && Boolean(flow); }
       if (layer === 'fall') { zone.visible = on; zoneEdge.visible = on; }
       if (layer === 'names') names.visible = on;
       if (layer === 'sizes') layers.sizes = on;
