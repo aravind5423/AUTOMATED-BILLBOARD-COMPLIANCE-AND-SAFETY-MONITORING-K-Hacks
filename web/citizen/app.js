@@ -284,7 +284,7 @@ const screens = {
       try {
         const r = await busy($('[data-look]'), 'Looking', () => api(`/reports/${encodeURIComponent(typed)}`));
         $('[data-found]').innerHTML = String(html`<div class="stack" style="--gap:20px"><div class="card stack" style="--gap:8px">${stateTag(r.state)}<p class="strong">${r.street ?? 'A board with no record'}</p><p class="soft">${r.zone_name}. Board ${r.board_id}</p></div>
-          <ol class="steps">${[...r.steps].map((step) => html`<li><p class="strong">${step.text}</p><p class="soft small">${when(step.at)}</p></li>`)}<li><p class="strong">You sent a report</p><p class="soft small">${when(r.at)}</p></li></ol></div>`);
+          <ol class="steps">${[...r.steps].reverse().map((step) => html`<li><p class="strong">${step.text}</p><p class="soft small">${when(step.at)}</p></li>`)}<li><p class="strong">You sent a report</p><p class="soft small">${when(r.at)}</p></li></ol></div>`);
       } catch (error) { complain(error.message); }
       return undefined;
     };
