@@ -1,0 +1,12 @@
+// Lets anyone with access run the whole product in a browser through GitHub Codespaces.
+{
+  "name": "Chennai billboards",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -r backend/requirements.txt",
+  "postAttachCommand": {
+    "server": "cd backend && python -m uvicorn hoarding.server:app --port 8000"
+  },
+  "forwardPorts": [8000],
+  // The address stays private to your GitHub account. There is no sign in yet, so keep it that way.
+  "portsAttributes": { "8000": { "label": "App", "onAutoForward": "openBrowser" } }
+}

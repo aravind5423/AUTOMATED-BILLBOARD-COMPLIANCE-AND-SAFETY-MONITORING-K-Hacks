@@ -9,6 +9,11 @@ Every check answers three questions:
 2. **When does it fall?** The wind speed at which its base is expected to give way.
 3. **Who is underneath?** The area it would land on.
 
+## Try it in a browser
+
+[Open in GitHub Codespaces](https://codespaces.new/aravind5423/AUTOMATED-BILLBOARD-COMPLIANCE-AND-SAFETY-MONITORING-K-Hacks), press
+**Create codespace** and wait for the app to open. Keep the port private, because there is no sign in yet.
+
 ## Run it
 
 Needs Python 3.11 or newer.
