@@ -584,7 +584,7 @@ function drawPanel() {
 
 function summary(b) {
   return html`${stateTag(b.state)}${why(b) !== STATES[b.state] && html`<p class="why">${why(b)}</p>`}
-    ${b.sample && html`<p class="note">Sample billboard on a real street. Its presence here is unverified.</p>`}
+    ${Boolean(b.sample) && html`<p class="note">Sample billboard on a real street. Its presence here is unverified.</p>`}
     <p class="soft">${b.street ? `${b.street}, ` : ''}${b.zone_name}, ward ${b.ward}</p>
     ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}
     <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>

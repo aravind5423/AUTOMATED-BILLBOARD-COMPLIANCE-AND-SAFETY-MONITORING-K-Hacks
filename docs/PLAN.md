@@ -579,3 +579,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | The board is outlined automatically. Citizens and technicians tap once instead of five times, with a swipe or the old taps as a backup |
 | 17 Dec 2026 | Simulation streets come alive: windows, shops, balconies, roof tanks, parks, street lamps and trees that sway with the wind |
 | 17 Dec 2026 | Street look simplified after two map references: pale buildings with faint windows, simple trees, place names. Shops, roof tanks, palms and lamps removed |
+| 17 Dec 2026 | Fixed a stray 0 that showed under the title of new requests and newly granted boards |

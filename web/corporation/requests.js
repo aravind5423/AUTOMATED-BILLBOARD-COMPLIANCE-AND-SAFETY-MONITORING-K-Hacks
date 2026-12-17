@@ -28,7 +28,7 @@ const line = (c) => html`<li class="rule">${raw(stateIcon(CHECK[c.state], 20))}<
 
 export const summary = (r) => html`${tag(r)}
   <p class="why">${r.name} asks to put up a ${size(r.data.width_m, r.data.height_m)} board</p>
-  ${r.sample && html`<p class="note">Sample request, made up to show how this works.</p>`}
+  ${Boolean(r.sample) && html`<p class="note">Sample request, made up to show how this works.</p>`}
   <p class="soft">${r.street ? `${r.street}, ` : ''}${r.zone_name}, ward ${r.ward}</p>
   ${r.note && html`<p class="quote">${r.note}</p>`}
   ${r.state === 'new' ? r.reports.some((s) => s.fits) && html`<a class="btn small" href="${simulate(r)}" data-key="simulate">${raw(icon('wind', 20))}Simulate again</a>`
