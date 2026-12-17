@@ -219,7 +219,7 @@ const screens = {
         <div class="body" style="gap:24px">
           ${m && r.licensed_width_m ? sizes(m, r, r.size.state) : ''}
           <div>${[r.size, r.place, r.health].map((row) => html`<div class="state-row">${raw(stateIcon(row.state, 26))}<div><h3>${row.title}</h3><p class="soft">${row.detail}</p></div></div>`)}</div>
-          <p class="note small">A phone photo gives an estimate. A technician measures the board before anyone acts on it.</p>
+          <p class="note small">${fine ? 'A phone photo gives an estimate. If something still looks wrong to you, you can report it.' : 'A phone photo gives an estimate. A technician measures the board before anyone acts on it.'}</p>
         </div>`,
       actions: fine
         ? html`<a class="btn main" href="#">Check another board</a><a class="btn plain" href="#report">Report it anyway</a>`

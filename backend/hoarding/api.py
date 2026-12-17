@@ -175,7 +175,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         # Public view: what happened, without staff names, officer notes or other people's reports.
         return {"code": found["code"], "at": found["at"], "board_id": board["id"], "street": board["street"],
                 "zone_name": board["zone_name"], "state": board["state"],
-                "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] not in ("Citizen", inspect.OFFICER_NOTE)]}
+                "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] not in ("Citizen", "Citizen check", inspect.OFFICER_NOTE)]}
 
     @app.get("/api/streets")
     def streets() -> list[dict]:

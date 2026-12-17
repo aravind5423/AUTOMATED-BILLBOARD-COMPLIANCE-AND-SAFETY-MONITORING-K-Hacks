@@ -187,7 +187,7 @@ const left = (b) => {
 function news(b) {
   const { last } = b;
   if (!last) return html`<span class="soft">None yet</span>`;
-  const who = last.who === 'Citizen' ? 'Citizen report' : last.who.split(' ')[0]; // names are in the panel
+  const who = last.who === 'Citizen' ? 'Citizen report' : last.who === 'Citizen check' ? 'Citizen check' : last.who.split(' ')[0]; // names are in the panel
   return html`<span class="num">${when(last.at)}</span><span class="sub">${who}</span>`;
 }
 const stateCell = (b) => html`${atRisk(b) && stateTag('wind_risk')}${stateTag(b.state)}${treeTag(b)}

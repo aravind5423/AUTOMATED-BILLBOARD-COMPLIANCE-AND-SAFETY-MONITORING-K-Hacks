@@ -17,6 +17,7 @@ from .photos import Photos
 from .store import Store, now
 
 OFFICER_NOTE = "Officer note"  # log entries the public never sees
+NOT_A_CERTIFICATE = "A phone check is not a safety certificate."
 LEAN_LIMIT_DEG = 3
 LEAN_TRUST_DEG = 2  # ignore a lean reading less exact than this
 
@@ -80,6 +81,8 @@ class CheckResult(BaseModel):
     licensed_height_m: float | None
     reasons: list[str]  # why a technician should look, empty if no need
     findings: list[Finding]
+    compliant: bool = False  # registered, measured, within its licence and with no visible damage
+    sent: bool = False  # passed on to the corporation without anyone pressing report
 
 
 class Structure(BaseModel):
@@ -241,7 +244,11 @@ def check(store: Store, photos: Photos, r: CheckRequest) -> tuple[str, CheckResu
     elif size.state is State.UNKNOWN or place.state is State.UNKNOWN:
         headline, summary, state = "Not enough to decide", "Nothing looks wrong, but not everything could be checked.", State.UNKNOWN
     else:
-        headline, summary, state = "No problem found", "This is a quick check, not a safety certificate.", State.OK
+        headline, summary, state = "Looks compliant", NOT_A_CERTIFICATE, State.OK
+        if board["state"] == State.BREAKS_RULE.value:
+            # A technician's finding outranks a phone photo.
+            headline, state = "Already found to break a rule", State.BREAKS_RULE
+            summary = f"The corporation knows about this board and is dealing with it. On record: {board['state_why'].lower()}."
 
     cert = (board or {}).get("certificate") or {}
     result = CheckResult(
@@ -251,7 +258,17 @@ def check(store: Store, photos: Photos, r: CheckRequest) -> tuple[str, CheckResu
         licensed_width_m=cert.get("width_m"), licensed_height_m=cert.get("height_m"), reasons=reasons, findings=laws)
     if r.photo_id:
         photos.blur_people(r.photo_id, _outline(r.points))
+    result.compliant = state is State.OK
     check_id = store.add_check(result.board_id, r.model_dump(mode="json"), result.model_dump(mode="json"))
+    if result.compliant:
+        # The corporation hears about a compliant board once. Later checks only tell the person.
+        result.sent = store.first_scan(board["id"], check_id)
+        result.summary = (f"This is its first check, so we have told the corporation. {NOT_A_CERTIFICATE}" if result.sent
+                          else f"It was checked before, so nothing was sent. {NOT_A_CERTIFICATE}")
+        if result.sent:
+            store.add_log(board["id"], "Citizen check", f"First check found it compliant. Measured {_size(m)}")
+            if r.photo_id and not board["photo"]:
+                store.update_board(board["id"], photo=r.photo_id)
     return check_id, result
 
 

@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, job_id INTEGER,
   at TEXT NOT NULL, technician TEXT NOT NULL, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS first_scans (  -- the one compliant citizen check we pass on per board
+  board_id TEXT PRIMARY KEY, check_id TEXT NOT NULL, at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, why TEXT NOT NULL,
   at TEXT NOT NULL, ended_at TEXT
@@ -185,6 +188,12 @@ class Store:
         check_id = secrets.token_urlsafe(12)
         self._insert("checks", id=check_id, at=now(), board_id=board_id, request=request, result=result)
         return check_id
+
+    def first_scan(self, board_id: str, check_id: str) -> bool:
+        """Remember a compliant check. True only the first time for each board."""
+        with self.transaction():
+            return self._db.execute("INSERT OR IGNORE INTO first_scans VALUES (?, ?, ?)",
+                                    (board_id, check_id, now())).rowcount == 1
 
     def check(self, check_id: str) -> dict | None:
         return next(iter(self._rows("SELECT * FROM checks WHERE id = ?", check_id)), None)

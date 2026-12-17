@@ -348,3 +348,32 @@ def test_wind_street_and_map_routes(client):
     tile = client.get("/api/tiles/10/740/474")
     assert tile.status_code == 200 and tile.headers["content-encoding"] == "gzip"
     assert client.get("/api/tiles/10/1/1").status_code == 404
+
+
+def test_a_compliant_board_reaches_the_corporation_only_once(client):
+    def entries():
+        return [e["text"] for e in client.get("/api/boards/TEY 0142").json()["log"] if e["who"] == "Citizen check"]
+    photo = client.post("/api/photos", content=jpeg()).json()["id"]
+    first = client.post("/api/checks", json={**HERE, "points": taps(), "photo_id": photo}).json()
+    assert (first["headline"], first["compliant"], first["sent"]) == ("Looks compliant", True, True)
+    assert len(entries()) == 1
+    before = client.get("/api/boards/TEY 0142").json()
+    for _ in range(2):
+        again = client.post("/api/checks", json={**HERE, "points": taps()}).json()
+        assert (again["compliant"], again["sent"]) == (True, False)
+        assert "nothing was sent" in again["summary"]
+    assert client.get("/api/boards/TEY 0142").json() == before
+    assert before["photo"] == photo and client.get("/api/jobs").json() == []
+
+
+def test_only_compliant_checks_use_up_the_first_scan(client):
+    client.post("/api/checks", json=HERE)  # not measured, so nothing is known
+    client.post("/api/checks", json={**HERE, "points": taps(17, 9)})
+    assert client.post("/api/checks", json={**HERE, "points": taps()}).json()["sent"]
+
+
+def test_a_phone_photo_cannot_clear_a_known_violation(client):
+    board = client.get("/api/boards/KOD 0057").json()  # a sample technician measured it too big
+    r = client.post("/api/checks", json={"lat": board["lat"], "lon": board["lon"], "points": taps(10, 4.5, 4)}).json()
+    assert (r["state"], r["compliant"], r["sent"]) == ("breaks_rule", False, False)
+    assert "bigger than its licence" in r["summary"]
