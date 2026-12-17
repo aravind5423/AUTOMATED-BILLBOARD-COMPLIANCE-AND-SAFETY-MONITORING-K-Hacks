@@ -380,7 +380,7 @@ If time runs short, drop from the bottom: 18, 15, 14, 13. Never drop a gate.
 | Scale with no known distance | [MoGe](https://github.com/microsoft/MoGe) | MIT |
 | Damage suggestions | [SigLIP](https://github.com/google-research/big_vision) | Apache 2.0 |
 | Licence numbers and brands | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | Apache 2.0 |
-| Matching before and after photos | [LightGlue](https://github.com/cvg/LightGlue) | Apache 2.0 |
+| Matching before and after photos | [OpenCV](https://github.com/opencv/opencv), SIFT and RANSAC | Apache 2.0 |
 | Blurring faces | OpenCV's built in face and number plate finders | Apache 2.0 |
 | Icons | [Lucide](https://lucide.dev), plus our own state shapes | ISC |
 | Map | [MapLibre](https://github.com/maplibre/maplibre-gl-js) with [OpenFreeMap](https://openfreemap.org) | BSD style |
@@ -445,3 +445,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Wind method changed from lattice Boltzmann to Röckle: faster and no drift |
 | 17 Dec 2026 | City map built. Gate B passes in a browser: pick a board on the map, see wind hit it on its own street |
 | 17 Dec 2026 | Step 16 started. Officers can download a PDF draft and track the reply period from receipt |
+| 17 Dec 2026 | Match landmarks outside the board with OpenCV for offline use without downloading model weights |
