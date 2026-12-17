@@ -102,6 +102,15 @@ def test_another_street_or_a_night_photo_is_refused(after):
         trees.examine(scene(), after, CORNERS, known())
 
 
+def test_a_white_sky_is_still_daylight():
+    def hazy(photo):
+        photo = photo.copy()
+        photo[(photo == (235, 212, 174)).all(axis=2)] = 255
+        photo[:190] = np.where(photo[:190] > 160, 255, photo[:190])
+        return photo
+    assert states(hazy(scene()), hazy(scene()))[0] == "stable"
+
+
 def test_the_same_photos_always_give_the_same_answer():
     after = scene(half=[1], shift=True)
     assert trees.examine(scene(), after, CORNERS, known()) == trees.examine(scene(), after, CORNERS, known())

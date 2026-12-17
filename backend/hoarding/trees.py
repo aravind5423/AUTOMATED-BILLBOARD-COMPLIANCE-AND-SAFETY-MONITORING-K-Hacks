@@ -11,10 +11,10 @@ look like in the first photo, also in duller, darker and warmer light, even out 
 second photo, and ask how much of each crown still looks like that. Between clearly there and
 clearly gone the answer is "not sure", and the person on site decides.
 
-Tested on 7 real street photos with 22 trees, with the second visit simulated: a moved camera, four kinds of
-light, and trees removed or half cut. Of trees covering 2% of the photo or more, 43 of 44 untouched
-ones were called still there, and none of 44 removed ones was. Two real photos from different days
-have not been tested yet.
+Tested on real street photos with an edited second visit: camera moved, four kinds of light. Of trees
+covering 2% of the photo or more, 69 of 71 untouched ones were called still there and none of 71
+removed ones was. Half cut crowns were missed 20 times in 71. Real pairs are still to be tested, see
+docs/PLAN.md.
 """
 from typing import Literal
 
@@ -283,7 +283,9 @@ def examine(before: np.ndarray, after: np.ndarray, corners, trees: list[dict]) -
     if both.mean() < 0.05:
         raise compare.Unclear("Too little of the street is in view. Include some buildings or the road")
     for image in (pair.before, pair.after):
-        if not 25 < np.median(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)[both]) < 240:
+        light = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)[both]
+        # A white sky is fine. A night photo, or one with nothing but white and black, is not.
+        if np.percentile(light, 75) < 40 or ((light > 20) & (light < 248)).mean() < 0.15:
             raise compare.Unclear("Retake the photo in daylight")
     later = _even_light(pair.after, pair.before, both)
     eye = _Eye(pair.before, all_trees, street)
