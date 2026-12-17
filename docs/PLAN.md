@@ -27,6 +27,8 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | Part | Where |
 |---|---|
 | Citizen app: photo, size, damage, answer, report, tracking | `web/citizen/` |
+| Technician app: jobs, directions, measuring, checklist, sending later without a signal | `web/technician/` |
+| Corporation dashboard: today's list, register, board page, decisions, notices | `web/corporation/` |
 | Shared look, icons and the photo tapping tool | `web/shared/`, with reasons in [DESIGN.md](DESIGN.md) |
 | Chennai's zones and wards | `backend/hoarding/chennai.py` |
 | Register of boards, reports, jobs, visits and logs | `backend/hoarding/store.py` |
@@ -294,10 +296,11 @@ whole thing and fix it before going on.
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | Done |
-| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | Dashboard in progress. Map waits for references |
-| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | In progress |
+| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | Dashboard done. Map waits for references |
+| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | Done |
 
-**Gate A. The core loop.** Citizen reports, technician measures, corporation decides.
+**Gate A. The core loop.** Citizen reports, technician measures, corporation decides. Passed in a
+browser with a drawn photo. Still to do: the same run on real phones with a real board.
 
 ### Stage 3. Wind over Chennai
 
@@ -382,6 +385,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Tape or laser for technicians? | Tape. It costs little and needs no battery |
 | What does a Chennai licence number look like? | Unknown. Needs photos of real panels before step 13 |
 | Who owns which track? | Not decided |
+| Can an officer undo a decision? | Not yet. Sending a technician reopens the board |
 | Do staff need to sign in? | Not for the demo. Needed before any public address |
 | What should the map look like? | Waiting for references |
 
@@ -413,3 +417,5 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Steps 3 to 6 built. English only for the first build. Font confirmed |
 | 17 Dec 2026 | A closer look now needs 85% certainty, so fewer legal boards are flagged |
 | 17 Dec 2026 | Design guide written. People without a location can pick a street |
+| 17 Dec 2026 | Technician app and dashboard built. The full loop runs in a browser |
+| 17 Dec 2026 | A visit without a measurement never clears a board. Officer notes stay private |
