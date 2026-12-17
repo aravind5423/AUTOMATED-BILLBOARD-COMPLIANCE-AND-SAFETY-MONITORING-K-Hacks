@@ -1,0 +1,163 @@
+"""The register: boards, reports, jobs, visits and a log of everything that happened.
+
+One SQLite file, so the whole product runs on a laptop with nothing to install.
+"""
+import json
+import secrets
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS boards (
+  id TEXT PRIMARY KEY,
+  registered INTEGER NOT NULL,          -- 0 for a board we only know from a report
+  kind TEXT NOT NULL,
+  lat REAL NOT NULL, lon REAL NOT NULL,
+  street TEXT, zone_name TEXT NOT NULL, ward INTEGER NOT NULL,
+  road_width_m REAL, site TEXT,
+  licensee TEXT, licence_no TEXT, licence_until TEXT,
+  certificate TEXT,                     -- JSON: licensed size, gap and design wind speed
+  state TEXT NOT NULL, state_why TEXT NOT NULL,
+  photo TEXT, notice_at TEXT, created_at TEXT NOT NULL,
+  sample INTEGER NOT NULL DEFAULT 0     -- 1 for made up boards
+);
+CREATE TABLE IF NOT EXISTS checks (
+  id TEXT PRIMARY KEY, at TEXT NOT NULL, board_id TEXT, request TEXT NOT NULL, result TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports (
+  code TEXT PRIMARY KEY, board_id TEXT NOT NULL, check_id TEXT NOT NULL,
+  at TEXT NOT NULL, note TEXT, contact TEXT
+);
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, reasons TEXT NOT NULL,
+  at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS visits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, job_id INTEGER,
+  at TEXT NOT NULL, technician TEXT NOT NULL, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL,
+  at TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL
+);
+"""
+JSON_COLUMNS = {"certificate", "request", "result", "reasons", "data"}
+# Letters and digits that are hard to mix up when read aloud.
+CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._db.executescript(SCHEMA)
+        self._lock = threading.RLock()
+
+    # Small helpers. Column names come only from our own code, never from a request.
+    def _rows(self, sql: str, *args) -> list[dict]:
+        with self._lock:
+            rows = [dict(r) for r in self._db.execute(sql, args)]
+        for row in rows:
+            for key in JSON_COLUMNS & row.keys():
+                row[key] = json.loads(row[key]) if row[key] else None
+        return rows
+
+    def _insert(self, table: str, **values) -> int:
+        values = {k: json.dumps(v) if k in JSON_COLUMNS and v is not None else v for k, v in values.items()}
+        sql = f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})"
+        with self._lock, self._db:
+            return self._db.execute(sql, list(values.values())).lastrowid
+
+    # Boards
+    def boards(self) -> list[dict]:
+        return self._rows("SELECT * FROM boards ORDER BY id")
+
+    def board(self, board_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM boards WHERE id = ?", board_id)), None)
+
+    def add_board(self, **values) -> dict:
+        values.setdefault("created_at", now())
+        self._insert("boards", **values)
+        return self.board(values["id"])
+
+    def update_board(self, board_id: str, **values) -> None:
+        sets = ", ".join(f"{k} = ?" for k in values)
+        with self._lock, self._db:
+            self._db.execute(f"UPDATE boards SET {sets} WHERE id = ?", [*values.values(), board_id])
+
+    def next_unregistered_id(self, zone_code: str) -> str:
+        """An ID for a board nobody registered, such as 'TEY U003'."""
+        start = f"{zone_code} U"
+        used = [int(b["id"][len(start):]) for b in self.boards() if b["id"].startswith(start)]
+        return f"{start}{max(used, default=0) + 1:03d}"
+
+    # Checks and reports
+    def add_check(self, board_id: str | None, request: dict, result: dict) -> str:
+        check_id = secrets.token_urlsafe(12)
+        self._insert("checks", id=check_id, at=now(), board_id=board_id, request=request, result=result)
+        return check_id
+
+    def check(self, check_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM checks WHERE id = ?", check_id)), None)
+
+    def add_report(self, board_id: str, check_id: str, note: str, contact: str, at: str | None = None) -> str:
+        code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        self._insert("reports", code=code, board_id=board_id, check_id=check_id, at=at or now(),
+                     note=note, contact=contact)
+        return code
+
+    def report(self, code: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM reports WHERE code = ?", code)), None)
+
+    def report_for_check(self, check_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM reports WHERE check_id = ?", check_id)), None)
+
+    def reports(self, board_id: str) -> list[dict]:
+        """Newest first, each with the check it came from."""
+        return self._rows("SELECT r.code, r.at, r.note, c.request, c.result FROM reports r "
+                          "JOIN checks c ON c.id = r.check_id WHERE r.board_id = ? ORDER BY r.at DESC", board_id)
+
+    def report_counts(self) -> dict[str, int]:
+        return {r["board_id"]: r["n"] for r in
+                self._rows("SELECT board_id, COUNT(*) AS n FROM reports GROUP BY board_id")}
+
+    # Jobs and visits
+    def open_job(self, board_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM jobs WHERE board_id = ? AND done_at IS NULL", board_id)), None)
+
+    def open_jobs(self) -> list[dict]:
+        return self._rows("SELECT * FROM jobs WHERE done_at IS NULL ORDER BY at")
+
+    def add_job(self, board_id: str, reasons: list[str]) -> dict:
+        """Open a job, or add the new reasons to one already open for this board."""
+        job = self.open_job(board_id)
+        if job:
+            merged = job["reasons"] + [r for r in reasons if r not in job["reasons"]]
+            with self._lock, self._db:
+                self._db.execute("UPDATE jobs SET reasons = ? WHERE id = ?", (json.dumps(merged), job["id"]))
+        else:
+            self._insert("jobs", board_id=board_id, reasons=reasons, at=now())
+        return self.open_job(board_id)
+
+    def finish_job(self, job_id: int) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE jobs SET done_at = ? WHERE id = ?", (now(), job_id))
+
+    def add_visit(self, board_id: str, job_id: int | None, technician: str, data: dict, at: str | None = None) -> None:
+        self._insert("visits", board_id=board_id, job_id=job_id, technician=technician, data=data, at=at or now())
+
+    def visits(self, board_id: str) -> list[dict]:
+        return self._rows("SELECT * FROM visits WHERE board_id = ? ORDER BY at DESC", board_id)
+
+    # Log
+    def add_log(self, board_id: str, who: str, text: str, at: str | None = None) -> None:
+        self._insert("log", board_id=board_id, at=at or now(), who=who, text=text)
+
+    def log(self, board_id: str) -> list[dict]:
+        return self._rows("SELECT at, who, text FROM log WHERE board_id = ? ORDER BY at DESC, id DESC", board_id)
