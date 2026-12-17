@@ -6,7 +6,7 @@
 <g fill="#fffaf0" stroke="#c2410c" stroke-width="4" stroke-dasharray="8 6"><circle cx="490" cy="266" r="31"/><circle cx="612" cy="250" r="33"/><circle cx="735" cy="218" r="33"/></g>
 <g fill="#c2410c"><circle cx="490" cy="266" r="7"/><circle cx="612" cy="250" r="7"/><circle cx="735" cy="218" r="7"/></g>
 <g fill="#48620F"><circle cx="110" cy="250" r="34"/><circle cx="235" cy="246" r="32"/><circle cx="1100" cy="256" r="33"/><circle cx="330" cy="470" r="34"/><circle cx="600" cy="472" r="32"/><circle cx="870" cy="470" r="34"/></g>
-<rect x="120" y="364" width="66" height="34" rx="9" fill="#211a14"/><text x="120" y="350" font-size="22" font-weight="600" fill="#211a14">Driver, up to 100 m away</text>
+<rect x="120" y="364" width="66" height="34" rx="9" fill="#211a14"/><text x="200" y="406" font-size="22" font-weight="600" fill="#211a14">Driver, up to 100 m away</text>
 <text x="500" y="150" text-anchor="middle" font-size="25" font-weight="700" fill="#c2410c">View zone: these three are gone</text>
 <text x="600" y="538" text-anchor="middle" font-size="25" font-weight="700" fill="#48620F">Neighbours: unchanged, so a storm or the season is unlikely</text>
 <text x="40" y="56" font-size="32" font-weight="700" fill="#211a14">Compare the trees in the way with the trees that are not</text>
