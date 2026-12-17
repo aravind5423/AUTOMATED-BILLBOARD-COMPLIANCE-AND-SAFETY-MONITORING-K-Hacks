@@ -39,7 +39,11 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | Licence fee lost on undeclared area | `backend/hoarding/fees.py` |
 | What each check, report, visit and decision does | `backend/hoarding/inspect.py` |
 | API for the three interfaces | `backend/hoarding/api.py` |
-| 3D wind tunnel on a sample street, with the Ghatkopar replay | `web/simulation/` |
+| Real streets around every sample board, from OpenStreetMap and Google heights | `backend/hoarding/streets.py` |
+| Forecast checked every 15 minutes, boards at risk flagged, practice storms | `backend/hoarding/wind.py` |
+| Background map of Chennai that works offline | `backend/hoarding/tiles.py` |
+| Street simulation: wind around real buildings, storms, the fall | `web/simulation/` |
+| First wind tunnel on an invented street, with the Ghatkopar replay | `web/tunnel/` |
 
 ## The three interfaces
 
@@ -204,7 +208,15 @@ reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
 
 ### Wind risk
 
-* Each board has a failure wind speed. Compare it with the forecast gust at its position.
+* Each board has a failure wind speed. The server compares it with the forecast gusts for the next
+  two days, every 15 minutes, without anyone asking.
+* **At risk** from 80% of the failure speed, which is 64% of the certified load. The margin is there
+  because the speed is an estimate. **Watch** from 60%.
+* Boards that are loose, leaning or rusted, or whose strength nobody knows, are flagged from 62 km/h,
+  where the India Meteorological Department starts to call a storm a cyclone.
+* An alert is written into the board's log when it begins and when it ends.
+* A practice storm uses the same check with invented wind. It never touches the record and ends by
+  itself after 30 minutes.
 * The result is a list: strip the sheet, lower the board, or inspect it.
 * Rain only raises inspection priority. We cannot calculate failure from rain.
 * The Vardah replay uses the [125 km/h gust recorded at landfall](https://rsmcnewdelhi.imd.gov.in/uploads/report/26/26_af079d_vardah.pdf).
@@ -222,27 +234,31 @@ reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
 
 It recreates the real place around a board, 150 m in every direction.
 
-1. Load building footprints and heights, roads and bus shelters.
-2. Place the board at its real position, direction and size.
-3. Take wind from the forecast, a slider or the Vardah replay.
-4. Work out the flow. Split the air into 3 m boxes and track how it moves between them and
-   around buildings. This is the lattice Boltzmann method.
-5. The board falls when the wind at the board passes its failure speed.
+1. Load building outlines, roads, flyovers, trees and bus stops from OpenStreetMap, and building
+   heights from Google Open Buildings.
+2. Place the board at its real position and size.
+3. Take wind from the forecast, a slider or a named storm, from any direction.
+4. Work out the flow in 3 m boxes with the [Röckle method](https://gmd.copernicus.org/articles/16/5703/2023/):
+   start from rules for the slow air around each building, then correct the whole field so no air
+   is made or lost.
+5. The board falls when the load passes what its base was certified for. The whole run is worked out
+   first, so it can be paused, slowed and wound back.
 
-The flow pattern mostly just scales with wind speed. So we work out 8 directions once, save
-them, and the slider responds at once. Southwest and northeast come first, as Chennai's main
-wind directions.
+One direction takes about one second in the browser. The pattern scales with wind speed, so the
+speed slider answers at once. This replaced the lattice Boltzmann plan, which took 35 seconds per
+direction and drifted by 18% on open ground. The new method has no drift there.
 
-A rough trial on made up blocks took 35 seconds for 458,000 boxes on two processor cores.
-At 7.5 m up, wind along the main road was about 14% faster than on open ground, which is about
-30% more force. In a narrow side gap it was about 87% slower.
+Heights, for 1,160 buildings near the 18 sample boards: 1,113 measured from satellite images, 2 from
+the map and 45 estimated. Four buildings with a known number of floors came out at 2.6 to 4.5 m a
+floor, which is believable.
 
 Known limits:
 
-* Google measured its 1.5 m height error in North America, Europe and Japan, not India. The data
-  ends in 2023. Technicians can correct the nearest buildings.
+* Google measured its 1.5 m height error in North America, Europe and Japan, not India. The images
+  are from June 2023. Places fetched later have no satellite heights, only floors or an estimate.
 * It shows average wind. Trees and sudden gusts are not included.
-* The trial's open ground wind drifted by about 18%. Step 11 is not done until that is fixed.
+* Flyover heights (6.5 m a level) and the way a board faces are assumed. Nobody records them.
+* Shelter from buildings is shown but never counted. Extra speed from them is counted.
 
 ### The simulation viewer
 
@@ -296,7 +312,7 @@ whole thing and fix it before going on.
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | Done |
-| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | Dashboard done. Map waits for references |
+| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | Done |
 | 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | Done |
 
 **Gate A. The core loop.** Citizen reports, technician measures, corporation decides. Passed in a
@@ -306,10 +322,10 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
-| 9 | `feat(weather)`: gusts, Vardah replay, boards at risk | 7 | Boards change colour on the map | To do |
-| 10 | `feat(locality)`: real streets and buildings, 150 m | 2, 3, map references | The demo street is recognisable | To do |
-| 11 | `feat(flow)`: wind around them, 8 directions saved | 10 | Open ground check passes | To do |
-| 12 | `feat(viewer)`: look around, replay, fall zone | 11 | Smooth on the demo laptop | To do |
+| 9 | `feat(wind)`: gusts, Vardah replay, boards at risk | 7 | Boards change colour on the map | Done |
+| 10 | `feat(streets)`: real streets and buildings, 150 m | 2, 3, map references | The demo street is recognisable | Done |
+| 11 | `feat(simulation)`: wind around them, any direction | 10 | Open ground check passes | Done |
+| 12 | `feat(simulation)`: look around, replay, fall zone | 11 | Smooth on the demo laptop | Built. Try on the demo laptop |
 
 **Gate B. The simulation.** Click a board on the map and watch wind hit it on its own street.
 
@@ -365,6 +381,7 @@ If time runs short, drop from the bottom: 18, 15, 14, 13. Never drop a gate.
 | Icons | [Lucide](https://lucide.dev), plus our own state shapes | ISC |
 | Map | [MapLibre](https://github.com/maplibre/maplibre-gl-js) with [OpenFreeMap](https://openfreemap.org) | BSD style |
 | 3D | [three.js](https://github.com/mrdoob/three.js) | MIT |
+| Wind around buildings | Our own solver, after Röckle | Ours |
 | Wind forecast | [Open Meteo](https://open-meteo.com) | Free for non commercial use |
 | Building heights | [Google Open Buildings](https://sites.research.google/gr/open-buildings/temporal) | CC BY 4.0 |
 | Zones | [DataMeet](https://github.com/datameet/Municipal_Spatial_Data) | CC BY SA 2.5 India |
@@ -387,7 +404,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Who owns which track? | Not decided |
 | Can an officer undo a decision? | Not yet. Sending a technician reopens the board |
 | Do staff need to sign in? | Not for the demo. Needed before any public address |
-| What should the map look like? | Waiting for references |
+| What should the map look like? | Nearly flat, slight tilt, small 3D boards. Streets as plain blocks |
 
 ## Rules we keep to
 
@@ -419,3 +436,6 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Design guide written. People without a location can pick a street |
 | 17 Dec 2026 | Technician app and dashboard built. The full loop runs in a browser |
 | 17 Dec 2026 | A visit without a measurement never clears a board. Officer notes stay private |
+| 17 Dec 2026 | Map references received: flat city map, Apple Maps style streets with plain blocks |
+| 17 Dec 2026 | Real streets, automatic wind alerts and the street simulation built |
+| 17 Dec 2026 | Wind method changed from lattice Boltzmann to Röckle: faster and no drift |

@@ -27,7 +27,8 @@ uvicorn hoarding.server:app --reload
 | http://localhost:8000/citizen/ | Citizen app, made for a phone |
 | http://localhost:8000/technician/ | Technician app, made for a phone |
 | http://localhost:8000/corporation/ | Corporation dashboard, made for a desktop |
-| http://localhost:8000/simulation/ | 3D wind tunnel |
+| http://localhost:8000/simulation/ | Street simulation of any board |
+| http://localhost:8000/tunnel/ | Wind tunnel on an invented street, with the Ghatkopar replay |
 | http://localhost:8000/docs | API, with a form to try each call |
 
 The register starts with 18 made up boards, marked as samples. It is kept in `data/`. Delete
@@ -37,7 +38,10 @@ that folder to start again.
 `cloudflared tunnel --url http://localhost:8000` and open the address it prints. There is no
 sign in yet, so share that address only with your team and stop the tunnel afterwards.
 
-Run the tests with `python -m pytest` from `backend`.
+**Without internet** everything works except the live forecast, the street level part of the city map
+and the streets of boards outside the sample.
+
+Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
 
 ## Where things live
 
@@ -49,6 +53,10 @@ Run the tests with `python -m pytest` from `backend`.
 | `backend/hoarding/match.py` | Finds which registered board a photo shows |
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
+| `backend/hoarding/wind.py` | Forecast, alerts and practice storms |
+| `backend/hoarding/streets.py` | Real surroundings of a board |
+| `backend/hoarding/tiles.py` | Background map of Chennai |
+| `backend/hoarding/data/` | Stored map data, with sources and licences |
 | `backend/hoarding/fees.py` | Licence fee lost to undeclared area |
 | `backend/hoarding/api.py` | Web API that joins them up |
 | `web/` | The pages. `shared/` holds the look, icons and tapping tool |
