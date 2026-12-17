@@ -1,0 +1,641 @@
+// Corporation dashboard: scan the list on the left, act on the open board on the right.
+import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, photoUrl, raw, rupees, size,
+  stateIcon, stateTag, toast, when } from '/shared/app.js';
+
+const NOTICE_DAYS = 7; // rule 329, same as the server
+const EVERY = 30000;
+const DAY = 86400000;
+// Riskiest first. Only the first three need an officer.
+const RISK = ['breaks_rule', 'not_registered', 'needs_technician', 'wind_risk', 'trees', 'unknown', 'ok', 'closed', 'removed'];
+const NEEDS_OFFICER = RISK.slice(0, 3);
+
+const el = Object.fromEntries(['desk', 'nav', 'main', 'title', 'fresh', 'again', 'tools', 'q', 'by-state', 'by-zone',
+  'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say'].map((id) => [id, document.getElementById(id)]));
+
+let boards = null;             // the register, null until it first loads
+let updatedAt = 0;
+let problem = '';              // why the last update failed
+let here = { page: 'today', id: null };
+let panelError = '';
+let newest = 0;                // number of the latest list request, so a slow old reply is ignored
+const full = new Map();        // board id to its details
+const mark = new Map();        // board id to what the list said when we read those details
+let look = { q: '', state: '', zone: '', only: '', sort: 'id', down: false };
+try { look = { ...look, ...JSON.parse(sessionStorage.getItem('look')) }; } catch { /* start fresh */ }
+
+/* Small helpers */
+
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const dueAt = (b) => +new Date(b.notice_at) + NOTICE_DAYS * DAY;
+const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
+const daysLeft = (b) => Math.round((midnight(dueAt(b)) - midnight(Date.now())) / DAY); // whole calendar days
+const hasNotice = (b) => Boolean(b.notice_at) && b.state !== 'removed';
+const needsOfficer = (b) => NEEDS_OFFICER.includes(b.state);
+const why = (b) => (b.urgent ? 'Urgent. Parts hanging loose' : b.state_why);
+const place = (b) => b.street ?? b.zone_name;
+const natural = new Intl.Collator('en', { numeric: true }).compare;
+const pages = {
+  today: ['Today', 'home'], all: ['All boards', 'list'], technicians: ['Technicians', 'tool'], notices: ['Notices', 'notice'],
+};
+const link = (page, id) => `#${page}${id ? `/board-${encodeURIComponent(id)}` : ''}`;
+const small = matchMedia('(max-width:899px)');
+
+/** Change a part of the page only if it differs, keeping focus and opened details as they were. */
+const painted = new WeakMap();
+function paint(box, markup) {
+  const next = String(markup);
+  if (painted.get(box) === next) return;
+  painted.set(box, next);
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  const key = active?.closest('[data-key]')?.dataset.key;
+  const opened = $$('details[open]', box).map((d) => d.dataset.name);
+  box.innerHTML = next;
+  for (const d of $$('details', box)) d.open = opened.includes(d.dataset.name);
+  if (active && active !== box) {
+    (key && $(`[data-key="${CSS.escape(key)}"]`, box) || box.closest('[tabindex]') || box).focus({ preventScroll: true });
+  }
+}
+
+/* Where we are: #today, #all/board-KOD%200031, or #board-KOD%200031 for Today */
+
+function readHash() {
+  const [, page, id] = /^#?(today|all|technicians|notices)?\/?(?:board-(.+))?$/.exec(location.hash) ?? [];
+  let board = null;
+  try { board = id ? decodeURIComponent(id) : null; } catch { /* a broken link opens the list */ }
+  return { page: page ?? 'today', id: board };
+}
+
+let listScroll = 0;
+let byKeyboard = false;
+function route() {
+  if (location.hash === '#list') { // from the skip link
+    history.replaceState(null, '', link(here.page, here.id));
+    el.list.focus();
+    return;
+  }
+  const before = here;
+  here = readHash();
+  const newBoard = here.id !== before.id;
+  if (newBoard && !before.id) listScroll = scrollY;
+  if (newBoard) { panelError = ''; el.panel.scrollTop = 0; }
+  draw();
+  if (here.page !== before.page) scrollTo(0, 0);
+  if (newBoard && here.id) {
+    if (small.matches) scrollTo(0, 0);
+    if (small.matches || byKeyboard) $('#panel-title')?.focus({ preventScroll: true });
+    else $('tr.on', el.list)?.scrollIntoView({ block: 'nearest' });
+    el.say.textContent = `Board ${here.id} is open`;
+    readBoard(here.id);
+  } else if (newBoard && here.page === before.page) {
+    // Closed: go back to the row it came from.
+    if (small.matches) scrollTo(0, listScroll);
+    $(`[data-key="${CSS.escape(before.id)}"]`, el.list)?.focus({ preventScroll: true });
+  }
+  byKeyboard = false;
+}
+
+/* Reading from the server */
+
+const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.photo, b.job?.id, b.job?.reasons, b.last]);
+
+async function refresh() {
+  const mine = ++newest;
+  el.again.setAttribute('aria-busy', 'true');
+  try {
+    const next = await api('/boards');
+    if (mine !== newest) return;
+    boards = next;
+    updatedAt = Date.now();
+    problem = '';
+  } catch (e) {
+    if (mine !== newest) return;
+    problem = e.message;
+  } finally {
+    if (mine === newest) el.again.removeAttribute('aria-busy');
+  }
+  draw();
+  if (problem) return;
+  const open = boards.find((b) => b.id === here.id);
+  if (here.id && (!open || mark.get(here.id) !== markOf(open))) readBoard(here.id);
+}
+
+async function readBoard(id) {
+  const listed = boards?.find((b) => b.id === id);
+  const seen = listed && markOf(listed);
+  try {
+    full.set(id, await api(`/boards/${encodeURIComponent(id)}`));
+    if (seen) mark.set(id, seen);
+    if (id === here.id) panelError = '';
+  } catch (e) {
+    if (id === here.id) panelError = e.message;
+  }
+  draw();
+}
+
+/* The list */
+
+const idCell = (b) => html`<a class="id" href="${link(here.page, b.id)}" data-key="${b.id}"${raw(b.id === here.id ? ' aria-current="true"' : '')}>${b.id}</a>
+  <span class="sub tuck">${place(b)}</span>`;
+const streetCell = (b) => (b.street ? html`${b.street}<span class="sub">${b.zone_name}</span>`
+  : html`${b.zone_name}<span class="sub">Street not recorded</span>`);
+const waits = (b) => (hasNotice(b) ? `Notice sent, ${left(b).toLowerCase()}` : b.job ? `Technician asked ${ago(b.job.at)}` : '');
+const whyCell = (b) => html`${why(b)}${waits(b) && html`<span class="sub">${waits(b)}</span>`}`;
+const ago = (iso) => { const t = when(iso); return t === 'Just now' ? 'just now' : /ago$/.test(t) ? t : `on ${t}`; };
+const left = (b) => {
+  const n = daysLeft(b);
+  return n > 0 ? `${many(n, 'day')} left` : n === 0 ? 'Due today' : `${many(-n, 'day')} overdue`;
+};
+
+function news(b) {
+  const { last } = b;
+  if (!last) return html`<span class="soft">None yet</span>`;
+  const who = last.who === 'Citizen' ? 'Citizen report' : last.who.split(' ')[0]; // names are in the panel
+  return html`<span class="num">${when(last.at)}</span><span class="sub">${who}</span>`;
+}
+const stateCell = (b) => html`${stateTag(b.state)}${here.page === 'today' && html`<span class="sub tuck">${why(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`}`;
+
+const dueCell = (b) => {
+  const n = daysLeft(b);
+  const marks = Array.from({ length: NOTICE_DAYS }, (_, i) => html`<i class="${i < n ? 'left' : ''}"></i>`);
+  return html`<div class="days${n < 0 ? ' late' : ''}">${left(b)}<span aria-hidden="true">${marks}</span></div><span class="sub tuck">Sent ${day(b.notice_at)}</span>`;
+};
+
+const COLUMNS = {
+  id: { name: 'Board', cell: idCell, by: (b) => b.id },
+  street: { name: 'Street and zone', cell: streetCell, by: (b) => `${place(b)} ${b.zone_name}` },
+  state: { name: 'State', cell: stateCell, by: (b) => RISK.indexOf(b.state) },
+  why: { name: 'Why', cell: whyCell },
+  company: { name: 'Licensee', cell: (b) => b.licensee ?? html`<span class="soft">None on record</span>`, by: (b) => b.licensee },
+  number: { name: 'Licence number', cell: (b) => b.licence_no && html`<span class="num">${b.licence_no}</span>`, by: (b) => b.licence_no },
+  ends: { name: 'Licence ends', cell: (b) => b.licence_until && html`<span class="num">${day(b.licence_until)}</span>`, by: (b) => b.licence_until },
+  reports: { name: 'Reports', right: true, cell: (b) => html`<span class="num${b.reports ? '' : ' soft'}">${b.reports}</span>`, by: (b) => b.reports },
+  news: { name: 'Last news', cell: news },
+  job: { name: 'What to look at', cell: (b) => html`${b.job.reasons.map((r, i) => html`${i ? ', ' : ''}${i ? r.charAt(0).toLowerCase() + r.slice(1) : r}`)}<span class="sub tuck">Asked ${ago(b.job.at)}</span>` },
+  asked: { name: 'Asked', cell: (b) => html`<span class="num">${when(b.job.at)}</span>` },
+  sent: { name: 'Notice sent', cell: (b) => html`<span class="num">${day(b.notice_at)}</span>` },
+  due: { name: 'Time to reply', cell: dueCell },
+};
+
+function table(rows, names, sorted = false) {
+  const head = (key) => {
+    const c = COLUMNS[key];
+    const on = sorted && look.sort === key;
+    return html`<th scope="col" class="c-${key}${c.right ? ' right' : ''}"${raw(on ? ` aria-sort="${look.down ? 'descending' : 'ascending'}"` : '')}>${
+      sorted && c.by ? html`<button type="button" data-sort="${key}" data-key="sort ${key}">${c.name}<i aria-hidden="true"></i></button>` : c.name}</th>`;
+  };
+  return html`<table class="in-${here.page}"><thead><tr>${names.map(head)}</tr></thead><tbody>${rows.map((b) => html`
+    <tr${raw(b.id === here.id ? ' class="on"' : '')}>${names.map((key) => html`<td class="c-${key}${COLUMNS[key].right ? ' right' : ''}">${COLUMNS[key].cell(b)}</td>`)}</tr>`)}</tbody></table>`;
+}
+
+const empty = (picture, title, text, button = '') =>
+  html`<div class="empty">${raw(icon(picture, 32))}<h2>${title}</h2><p>${text}</p>${button}</div>`;
+
+/** Loose parts first, then the riskiest state, then the most reports. */
+function forToday() {
+  const rank = (b) => [b.urgent ? 0 : 1, RISK.indexOf(b.state) + (b.state === 'needs_technician' && b.job ? 1 : 0), -b.reports];
+  return boards.filter(needsOfficer).sort((a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || natural(a.id, b.id);
+  });
+}
+
+const views = {
+  today() {
+    const rows = forToday();
+    const noticed = rows.filter(hasNotice).length;
+    const asked = rows.filter((b) => b.job && !hasNotice(b)).length;
+    const ready = rows.length - noticed - asked;
+    const parts = [ready && `${ready} ready for a decision`, asked && `${asked} waiting for a technician`,
+      noticed && `${noticed} waiting for an owner to reply`].filter(Boolean);
+    const counts = NEEDS_OFFICER.map((s) => [s, rows.filter((b) => b.state === s).length]).filter(([s, n]) => n || s === look.only);
+    const shown = look.only ? rows.filter((b) => b.state === look.only) : rows;
+    return {
+      title: rows.length ? `${many(rows.length, 'board needs', 'boards need')} you today` : 'Nothing needs you today',
+      sub: parts.length ? `${parts.join(', ')}.` : '',
+      chips: rows.length ? html`<div class="chips" role="group" aria-label="Show by state">
+        <button class="chip" type="button" data-only="" data-key="only" aria-pressed="${look.only ? 'false' : 'true'}">All <b class="num">${rows.length}</b></button>
+        ${counts.map(([s, n]) => html`<button class="chip" type="button" data-only="${s}" data-key="only ${s}" aria-pressed="${look.only === s ? 'true' : 'false'}">${raw(stateIcon(s, 18))}${STATES[s]} <b class="num">${n}</b></button>`)}</div>` : '',
+      body: shown.length ? table(shown, ['id', 'street', 'state', 'why', 'reports', 'news'])
+        : rows.length ? empty('check', 'None left in this state', 'The other boards are still waiting for you.', html`<button class="btn small" type="button" data-only="">Show all</button>`)
+          : empty('check', 'You are up to date', 'New reports will show up here by themselves.', html`<a class="btn small" href="#all">See all boards</a>`),
+    };
+  },
+  all() {
+    const words = look.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = boards.filter((b) => (!look.state || b.state === look.state) && (!look.zone || b.zone_name === look.zone)
+      && words.every((w) => [b.id, b.street, b.licensee, b.licence_no].some((v) => v?.toLowerCase().includes(w))
+        || `${b.id} ${b.licence_no}`.toLowerCase().includes(look.q.trim().toLowerCase())));
+    const by = (COLUMNS[look.sort]?.by ?? COLUMNS.id.by);
+    found.sort((a, b) => {
+      const [x, y] = [by(a), by(b)];
+      if ((x ?? '') === '' || (y ?? '') === '') return ((x ?? '') === '') - ((y ?? '') === '') || natural(a.id, b.id); // blanks last
+      return (look.down ? -1 : 1) * (typeof x === 'number' ? x - y : natural(x, y)) || natural(a.id, b.id);
+    });
+    const narrowed = words.length || look.state || look.zone;
+    const clear = html`<button class="btn plain" type="button" data-clear data-key="clear">Clear search</button>`;
+    if (!boards.length) return { title: 'All boards', body: empty('list', 'No boards yet', 'Boards show here once they are registered or reported.') };
+    return {
+      title: 'All boards',
+      sub: `${many(boards.length, 'board')} in the register and from reports.`,
+      chips: narrowed && found.length ? html`<div class="found"><span>${many(found.length, 'board')} found</span>${clear}</div>` : '',
+      found: narrowed ? `${many(found.length, 'board')} found` : '',
+      body: found.length ? table(found, ['id', 'street', 'state', 'company', 'number', 'ends', 'reports'], true)
+        : empty('search', 'No board matches', 'Check the spelling, or search with fewer words.', html`<button class="btn small" type="button" data-clear>Clear search</button>`),
+    };
+  },
+  technicians() {
+    const rows = boards.filter((b) => b.job).sort((a, b) => natural(a.job.at, b.job.at));
+    return {
+      title: rows.length ? many(rows.length, 'open technician job') : 'No open technician jobs',
+      sub: rows.length ? 'Longest wait first. A job closes when the technician sends in the visit.' : '',
+      body: rows.length ? table(rows, ['id', 'street', 'job', 'state', 'asked'])
+        : empty('tool', 'No one is being waited for', 'Open a board and choose "Send a technician" to add a job.', html`<a class="btn small" href="#all">See all boards</a>`),
+    };
+  },
+  notices() {
+    const rows = boards.filter(hasNotice).sort((a, b) => dueAt(a) - dueAt(b));
+    const late = rows.filter((b) => daysLeft(b) < 0).length;
+    return {
+      title: rows.length ? `${many(rows.length, 'notice')} waiting for a reply` : 'No notices waiting',
+      sub: rows.length ? `Owners have ${NOTICE_DAYS} days to reply. ${late ? `${late} ${late === 1 ? 'is' : 'are'} overdue.` : 'None are overdue.'}` : '',
+      body: rows.length ? table(rows, ['id', 'street', 'state', 'company', 'sent', 'due'])
+        : empty('notice', 'No notice is running', 'When you record a notice as sent, the days left to reply show here.'),
+    };
+  },
+};
+
+/* Drawing */
+
+function draw() {
+  drawNav();
+  drawFresh();
+  el.tools.hidden = here.page !== 'all' || !boards;
+  const name = pages[here.page][0];
+  if (boards) {
+    const view = views[here.page]();
+    paint(el.title, html`<h1>${view.title}</h1>${view.sub && html`<p class="soft">${view.sub}</p>`}`);
+    paint(el.chips, view.chips ?? '');
+    el.chips.hidden = !view.chips;
+    paint(el.list, view.body);
+    if (view.found !== undefined && view.found !== draw.found) { draw.found = view.found; el.say.textContent = view.found; }
+    drawFilters();
+    el.foot.hidden = !boards.some((b) => b.sample);
+  } else {
+    paint(el.title, html`<h1>${name}</h1>`);
+    paint(el.list, problem
+      ? empty('offline', 'We could not load the boards', problem, html`<button class="btn small" type="button" data-again>Try again</button>`)
+      : html`<p class="sr">Loading boards</p><div class="stack" style="--gap:8px" aria-hidden="true">${Array(7).fill(html`<div class="bone" style="--h:62px"></div>`)}</div>`);
+  }
+  drawPanel();
+  document.title = `${here.id ?? name}, Chennai billboards`;
+}
+
+function drawNav() {
+  const count = boards && {
+    today: boards.filter(needsOfficer).length, all: boards.length,
+    technicians: boards.filter((b) => b.job).length, notices: boards.filter(hasNotice).length,
+  };
+  paint(el.nav, Object.entries(pages).map(([key, [name, picture]]) => html`
+    <a href="${link(key)}" data-key="${key}"${raw(key === here.page ? ' aria-current="page"' : '')}>${raw(icon(picture, 20))}<span>${name}</span><span class="num">${count ? count[key] : ''}</span></a>`).join(''));
+}
+
+function drawFresh() {
+  const minutes = Math.floor((Date.now() - updatedAt) / 60000);
+  const age = minutes < 1 ? 'just now' : `${minutes} min ago`;
+  const text = !boards ? '' : problem ? `Could not update. This list is from ${age}` : `Updated ${age}`;
+  if (el.fresh.textContent !== text) el.fresh.textContent = text;
+  el.fresh.parentElement.classList.toggle('bad', Boolean(boards && problem));
+}
+
+function drawFilters() {
+  const option = (value, text, now) => html`<option value="${value}"${raw(value === now ? ' selected' : '')}>${text}</option>`;
+  const states = RISK.filter((s) => s === look.state || boards.some((b) => b.state === s));
+  const zones = [...new Set(boards.map((b) => b.zone_name))].sort(natural);
+  paint(el['by-state'], [option('', 'All states', look.state), ...states.map((s) => option(s, STATES[s], look.state))].join(''));
+  paint(el['by-zone'], [option('', 'All zones', look.zone), ...zones.map((z) => option(z, z, look.zone))].join(''));
+  el['by-state'].value = look.state;
+  el['by-zone'].value = look.zone;
+}
+
+/* The open board. Each part repaints by itself, so a refresh never disturbs the rest. */
+
+const PARTS = ['top', 'summary', 'photo', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
+
+function drawPanel() {
+  el.panel.hidden = !here.id;
+  el.desk.classList.toggle('open', Boolean(here.id));
+  if (!here.id) return;
+  if (!el.panel.children.length) {
+    el.panel.innerHTML = PARTS.map((p) => `<div data-part="${p}"></div>`).join('');
+  }
+  const part = (name, markup, look_ = 'part') => {
+    const box = $(`[data-part=${name}]`, el.panel);
+    box.className = markup ? look_ : '';
+    box.hidden = !markup;
+    paint(box, markup || '');
+  };
+  const listed = boards?.find((x) => x.id === here.id);
+  const b = full.get(here.id);
+  part('top', html`<a class="btn plain panel-back" href="${link(here.page)}">${raw(icon('back', 20))}Back</a>
+    <h2 id="panel-title" tabindex="-1">${here.id}</h2>
+    <a class="icon-btn panel-x" href="${link(here.page)}" aria-label="Close this board" title="Close">${raw(icon('close', 22))}</a>`, 'panel-top');
+  if (!b) {
+    for (const name of PARTS.slice(2)) part(name, '');
+    part('summary', panelError
+      ? html`<p class="why">We could not open this board</p><p>${panelError}</p><div class="row"><button class="btn small" type="button" data-read>Try again</button><a class="btn plain" href="${link(here.page)}">Back to the list</a></div>`
+      : html`${listed && stateTag(listed.state)}<p class="sr">Loading</p><div class="bone" style="--h:28px;width:70%"></div><div class="bone" style="--h:220px"></div><div class="bone" style="--h:140px"></div>`, 'part first');
+    return;
+  }
+  part('summary', summary(b), 'part first');
+  part('photo', b.photo && html`<button class="shot" type="button" data-photo="${b.photo}" data-key="photo"><img src="${photoUrl(b.photo)}" alt="Latest photo of board ${b.id}" width="640"><span>See the whole photo</span></button>`, 'part joined');
+  part('size', sizes(b));
+  part('fee', fee(b));
+  part('wind', wind(b));
+  part('findings', findings(b));
+  part('visit', visit(b));
+  part('reports', reports(b));
+  part('past', past(b));
+  part('licence', licence(b));
+  part('acts', acts(b), 'acts');
+}
+
+function summary(b) {
+  return html`${stateTag(b.state)}${why(b) !== STATES[b.state] && html`<p class="why">${why(b)}</p>`}
+    <p class="soft">${b.street ? `${b.street}, ` : ''}${b.zone_name}, ward ${b.ward}</p>
+    ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}`;
+}
+
+/** Both outlines at the same scale, standing on the same ground. */
+function drawing(real, allowed, over) {
+  const W = 440;
+  const shapes = [real, allowed].filter(Boolean);
+  const top = Math.max(...shapes.map((s) => s.gap + s.h), 4);
+  const wide = Math.max(...shapes.map((s) => s.w), 4);
+  const k = Math.min((W - 100) / wide, 210 / top);
+  const H = top * k + 42;
+  const ground = H - 8;
+  const mid = 46 + (W - 46) / 2;
+  const rect = (s) => ({ x: mid - s.w * k / 2, y: ground - (s.gap + s.h) * k, w: s.w * k, h: s.h * k });
+  const box = (r, style) => html`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="2" style="${style}"/>`;
+  const a = real && rect(real);
+  const c = allowed && rect(allowed);
+  const main = a ?? c;
+  const labelY = Math.min(...[a, c].filter(Boolean).map((r) => r.y)) - 10;
+  const poles = [0.25, 0.75].map((f) => html`<path d="M${(main.x + main.w * f).toFixed(1)} ${(main.y + main.h).toFixed(1)}V${ground.toFixed(1)}" stroke="var(--soft)" stroke-width="4"/>`);
+  const words = [real && `measured ${size(real.w, real.h)}`, allowed && `licensed ${size(allowed.w, allowed.h)}`].filter(Boolean).join(', ');
+  const p = 1.7 * k; // a person, to give a sense of scale
+  return html`<svg class="draw" viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="Drawn to scale: ${words}">
+    ${poles}<path d="M0 ${ground.toFixed(1)}H${W}" stroke="var(--soft)" stroke-width="2"/>
+    <g fill="var(--soft)"><circle cx="22" cy="${(ground - p * .88).toFixed(1)}" r="${(p * .12).toFixed(1)}"/><rect x="${(22 - p * .13).toFixed(1)}" y="${(ground - p * .72).toFixed(1)}" width="${(p * .26).toFixed(1)}" height="${(p * .72).toFixed(1)}" rx="${(p * .12).toFixed(1)}"/></g>
+    ${a && box(a, over ? 'fill:color-mix(in srgb,var(--breaks_rule) 20%,var(--card));stroke:var(--breaks_rule);stroke-width:2.5' : 'fill:var(--shade);stroke:var(--ink);stroke-width:2.5')}
+    ${c && box(c, `fill:${over || !a ? 'var(--card)' : 'none'};stroke:var(--ink);stroke-width:2;stroke-dasharray:7 5`)}
+    ${a && html`<text x="${mid}" y="${labelY.toFixed(1)}" text-anchor="middle" class="${over ? 'big' : ''}">Measured ${size(real.w, real.h)}</text>`}
+    ${c && html`<text x="${mid}" y="${(c.y + c.h / 2 - 4).toFixed(1)}" text-anchor="middle">Licensed<tspan x="${mid}" dy="20">${size(allowed.w, allowed.h)}</tspan></text>`}
+  </svg>`;
+}
+
+function sizes(b) {
+  const m = b.measured;
+  const c = b.certificate;
+  if (!m && !c) return html`<h3>Size</h3><p class="soft">Nobody has measured this board yet, and there is no licence to compare with.</p>`;
+  const real = m && { w: m.width_m.value, h: m.height_m.value, gap: m.clear_m.value };
+  const allowed = c && { w: c.width_m, h: c.height_m, gap: c.clear_m };
+  // The same certainty the server asks for before it says a board is too big.
+  const sure = (x, limit) => x.value - limit - 0.01 > 1.645 * x.sigma;
+  const over = Boolean(m && c && (sure(m.width_m, c.width_m) || sure(m.height_m, c.height_m)));
+  const who = m && (m.by === 'technician' ? `Measured by technician ${b.visits.find((v) => v.data.measured)?.technician ?? ''}` : 'Measured from a photo by a citizen');
+  const line = (name, x, limit) => {
+    const extra = m && c ? x.value - limit : 0;
+    const gap = Math.abs(extra).toFixed(1);
+    const words = gap === '0.0' || Math.abs(extra) <= 1.645 * x.sigma ? 'About the same' : extra > 0 ? `${gap} m more` : `${gap} m less`;
+    return html`<tr><th scope="row">${name}</th>${m && html`<td><span class="num">${x.value.toFixed(1)} ± ${Math.max(x.sigma - 1e-9, 0.1).toFixed(1)} m</span></td>`}
+      ${c && html`<td><span class="num">${metres(limit)}</span></td>`}
+      ${m && c && html`<td class="${name !== 'Gap below' && sure(x, limit) ? 'more' : ''}"><span class="num">${words}</span></td>`}</tr>`;
+  };
+  return html`<h3>${m && c ? 'Measured against licensed size' : m ? 'Measured size' : 'Licensed size'}</h3>
+    ${drawing(real, allowed, over)}
+    <table class="sizes"><thead><tr><td></td>${m && html`<th scope="col">Measured</th>`}${c && html`<th scope="col">Licensed</th>`}${m && c && html`<th scope="col">Difference</th>`}</tr></thead>
+    <tbody>${line('Width', m?.width_m, c?.width_m)}${line('Height', m?.height_m, c?.height_m)}${line('Gap below', m?.clear_m, c?.clear_m)}</tbody></table>
+    <p class="soft small">${m ? `${who}, ${ago(m.at)}.` : 'Nobody has measured this board yet.'}${m && !c ? ' There is no licence to compare with.' : ''}</p>`;
+}
+
+function wind(b) {
+  const c = b.certificate;
+  if (!c) return '';
+  const m = b.measured;
+  const query = new URLSearchParams({ w: m?.width_m.value ?? c.width_m, h: m?.height_m.value ?? c.height_m, c: m?.clear_m.value ?? c.clear_m });
+  if (b.road_width_m) query.set('road', b.road_width_m);
+  const url = `/simulation/?${query}&cert=${[c.width_m, c.height_m, c.clear_m, c.design_wind_kmh].join(',')}`;
+  return html`<h3>Wind</h3>
+    ${b.failure_wind_kmh && html`<div class="facts">
+      <div><span class="big-num num">${b.failure_wind_kmh} <small>km/h</small></span><span class="label">Expected failure wind</span></div>
+      <div><span class="big-num num">${c.design_wind_kmh} <small>km/h</small></span><span class="label">On its stability certificate</span></div></div>
+    <p class="soft small">An estimate from the ${m ? 'measured' : 'licensed'} size, to help decide what to inspect first. It does not replace an engineer.${b.fall_depth_m ? ` If the board fell forward it could reach about ${Math.ceil(b.fall_depth_m)} m.` : ''}</p>`}
+    <div><a class="btn small" href="${url}">${raw(icon('wind', 20))}Open in the wind tunnel</a></div>`;
+}
+
+const fee = (b) => b.fee_lost_rs > 0 && html`<h3>Licence fee lost</h3>
+  <div><span class="big-num num">${rupees(b.fee_lost_rs)} <small>a year</small></span><p class="soft small" style="margin-top:4px">For the size above its licence, at Chennai base rates.</p></div>`;
+
+const RULE_LOOK = { violation: ['breaks_rule', 'Broken'], review: ['needs_technician', 'Needs a closer look'], unknown: ['unknown', 'Not checked'], pass: ['ok', 'Met'] };
+const rule = (f) => html`<li class="rule">${raw(stateIcon(RULE_LOOK[f.status][0], 20))}<span class="strong">${f.summary}</span>
+  <span class="soft small">${RULE_LOOK[f.status][1]}. ${f.clause}</span>
+  ${f.status !== 'unknown' && html`<span class="small">${f.detail.split('; ').map((d) => html`<span style="display:block">${upper(d)}</span>`)}</span>`}</li>`;
+
+function findings(b) {
+  const bad = b.findings.filter((f) => f.status === 'violation' || f.status === 'review');
+  const rest = b.findings.filter((f) => !bad.includes(f));
+  if (!b.findings.length) return html`<h3>Rules</h3><p class="soft">Rules are checked once someone measures the board.</p>`;
+  const met = rest.filter((f) => f.status === 'pass').length;
+  const words = [met && `${met} met`, rest.length - met && `${rest.length - met} not checked`].filter(Boolean).join(', ');
+  return html`<h3>Rules</h3>
+    ${bad.length ? html`<ul class="list">${bad.map(rule)}</ul>` : html`<p>No broken rule was found.</p>`}
+    ${rest.length > 0 && fold('rules', `Other rules: ${words}`, html`<ul class="list">${rest.map(rule)}</ul>`)}
+    <p class="soft small">Read the clause in the <a href="${b.findings[0].source}" target="_blank" rel="noopener">official rules (opens a new tab)</a> before you quote it.</p>`;
+}
+const fold = (name, words, inside) => html`<details data-name="${name}"><summary data-key="fold ${name}">${words}${raw(icon('next', 18))}</summary>${inside}</details>`;
+
+function visit(b) {
+  const v = b.visits[0];
+  if (!v) return '';
+  return html`<h3>Last visit</h3><div class="stack" style="--gap:6px">
+    <p class="soft small">Technician ${v.technician}, ${ago(v.at)}</p>
+    <p><span class="strong">${v.data.health.title}.</span> ${v.data.health.state !== 'ok' && `${v.data.health.detail}.`}</p>
+    ${v.data.notes && html`<p class="quote">${v.data.notes}</p>`}</div>`;
+}
+
+function reports(b) {
+  if (!b.reports.length) return html`<h3>Reports</h3><p class="soft">No one has reported this board.</p>`;
+  const names = Object.fromEntries(PROBLEMS);
+  const one = (r) => html`<li class="stack" style="--gap:4px"><p class="strong">${r.headline}</p>
+    <p class="soft small">${upper(ago(r.at))}, code <span class="num">${r.code}</span></p>
+    ${r.problems.length > 0 && html`<p class="small">Marked: ${r.problems.map((p) => (names[p] ?? p).toLowerCase()).join(', ')}</p>`}
+    ${r.note && html`<p class="quote">${r.note}</p>`}
+    ${r.photo && r.photo !== b.photo && html`<div><button class="btn plain" style="margin-left:-12px" type="button" data-photo="${r.photo}" data-key="photo ${r.code}">${raw(icon('image', 20))}See photo</button></div>`}</li>`;
+  return html`<h3>${many(b.reports.length, 'report')}</h3><ul class="list">${b.reports.slice(0, 3).map(one)}</ul>
+    ${b.reports.length > 3 && fold('reports', `${b.reports.length - 3} older`, html`<ul class="list">${b.reports.slice(3).map(one)}</ul>`)}`;
+}
+
+function past(b) {
+  const one = (l, i) => html`<li class="${i === 0 ? 'new' : ''}">${l.text}<span class="sub soft small" style="display:block">${l.who}, ${ago(l.at)}</span></li>`;
+  const [first, older] = [b.log.slice(0, 5), b.log.slice(5)];
+  return html`<h3>History</h3><ol class="list past${older.length ? '' : ' end'}">${first.map(one)}</ol>
+    ${older.length > 0 && fold('past', `${older.length} older`, html`<ol class="list past end">${older.map((l) => one(l, 1))}</ol>`)}`;
+}
+
+function licence(b) {
+  const row = (name, value) => value && html`<dt>${name}</dt><dd>${value}</dd>`;
+  const ends = b.licence_until && Math.ceil((new Date(b.licence_until) - Date.now()) / DAY);
+  return html`<h3>${b.registered ? 'Licence' : 'Record'}</h3>
+    ${!b.registered && html`<p class="soft">The register has no licence for this spot.</p>`}
+    <dl class="licence">${row('Licensee', b.licensee)}${row('Licence number', b.licence_no)}
+    ${row('Ends', ends !== null && html`${day(b.licence_until)}${ends < 0 ? html`<span class="more">, ended</span>` : ends <= 60 ? html`, in ${many(ends, 'day')}` : ''}`)}
+    ${row('Kind', KINDS[b.kind])}${row('Site', b.site && upper(b.site.replaceAll('_', ' ')))}${row('Road width', b.road_width_m && metres(b.road_width_m))}</dl>`;
+}
+
+/* Decisions */
+
+const ACTIONS = {
+  notice_sent: {
+    button: 'Record a notice as sent', go: 'Record notice as sent', doing: 'Recording',
+    says: (b) => [`This only records that ${b.licensee ?? 'the owner'} was sent a notice. It does not send one, so send it first.`,
+      `They then have ${NOTICE_DAYS} days to reply, until ${day(Date.now() + NOTICE_DAYS * DAY)}.`],
+    done: (b) => `Notice recorded for ${b.id}. Reply due by ${day(b.notice_due)}.`,
+  },
+  send_technician: {
+    button: 'Send a technician', go: 'Send a technician', doing: 'Sending', note: 'What should they look at?',
+    says: (b) => [`This adds ${b.id} to the technician job list. The job stays open until a visit is sent in.`],
+    done: (b) => `${b.id} is on the technician job list.`,
+  },
+  removed: {
+    button: 'Mark as taken down', go: 'Mark as taken down', doing: 'Saving',
+    says: (b) => [`This records that ${b.id} is no longer standing and takes it off your list.`, b.job && 'Its open technician job will close too.'],
+    done: (b) => `${b.id} is marked as taken down.`,
+  },
+  no_action: {
+    button: 'Close with no action', go: 'Close with no action', doing: 'Closing',
+    says: (b) => [`This takes ${b.id} off your list and sets its state to "${b.registered ? STATES.ok : STATES.closed}".`,
+      b.job && 'Its open technician job will close too.', b.notice_at && 'The running notice will be cleared.'],
+    done: (b) => `${b.id} is closed with no action.`,
+  },
+};
+
+/** The one thing to do next, then the real alternatives. */
+function choices(b) {
+  const open = needsOfficer(b);
+  if (b.state === 'removed' || b.state === 'closed') return { others: ['send_technician'] };
+  if (b.job) return { others: [open && !b.notice_at && b.state !== 'needs_technician' && 'notice_sent', b.notice_at && 'removed', 'no_action'] };
+  if (b.notice_at) return { main: open ? 'removed' : 'no_action', others: ['send_technician', open && 'no_action'] };
+  if (b.state === 'needs_technician') return { main: 'send_technician', others: ['notice_sent', 'no_action'] };
+  if (open) return { main: 'notice_sent', others: ['send_technician', 'no_action'] };
+  return { others: ['send_technician'] };
+}
+
+function acts(b) {
+  const { main, others } = choices(b);
+  const rest = others.filter(Boolean);
+  const look_ = (a) => (a === 'no_action' ? 'btn plain' : 'btn small');
+  return html`${b.job && html`<div class="wait-for">${raw(icon('clock', 20))}<p><span class="strong">Waiting for a technician.</span> Asked ${ago(b.job.at)}.<span class="soft small" style="display:block">${b.job.reasons.join('. ')}</span></p></div>`}
+    ${!b.job && hasNotice(b) && html`<div class="wait-for">${raw(icon('notice', 20))}<p><span class="strong">Notice sent ${ago(b.notice_at)}.</span> ${
+      daysLeft(b) < 0 ? html`<span class="more">Reply is ${left(b)}.</span>` : `Reply due by ${day(b.notice_due)}.`}</p></div>`}
+    ${main && html`<button class="btn main" type="button" data-act="${main}" data-key="act ${main}">${ACTIONS[main].button}</button>`}
+    ${rest.length > 0 && html`<div class="row">${rest.map((a) => html`<button class="${look_(a)}" type="button" data-act="${a}" data-key="act ${a}">${ACTIONS[a].button}</button>`)}</div>`}`;
+}
+
+function ask(action) {
+  const b = full.get(here.id);
+  const a = ACTIONS[action];
+  el.ask.innerHTML = html`<form novalidate>
+    <h2 id="ask-title">${a.go === a.button ? a.button : 'Record a notice as sent'}</h2>
+    <div class="stack" style="--gap:8px">${a.says(b).filter(Boolean).map((line) => html`<p>${line}</p>`)}</div>
+    <div class="field"><label for="note">${a.note ?? 'Note'} <span class="soft" style="font-weight:400">(optional)</span></label>
+      ${b.reports.length > 0 && html`<p class="hint" id="note-hint">Only staff can read this. People who reported the board see the decision, not your note.</p>`}
+      <textarea id="note" maxlength="1000"${raw(b.reports.length ? ' aria-describedby="note-hint"' : '')}></textarea></div>
+    <p class="error" role="alert"></p>
+    <div class="row"><button class="btn main" type="submit">${a.go}</button><button class="btn plain" type="button" data-close>Cancel</button></div></form>`;
+  el.ask.showModal();
+  $('#note').focus();
+  $('form', el.ask).addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wrong = $('.error', el.ask);
+    wrong.textContent = '';
+    await busy($('[type=submit]', el.ask), a.doing, async () => {
+      try {
+        const after = await api(`/boards/${encodeURIComponent(b.id)}/decisions`, { body: { action, note: $('#note').value.trim() } });
+        full.set(b.id, after);
+        el.ask.close();
+        toast(a.done(after));
+        await refresh();
+        // The button that opened this may be gone, so keep the keyboard in the panel.
+        if (document.activeElement === document.body && here.id === b.id) $('#panel-title')?.focus({ preventScroll: true });
+      } catch (e) { wrong.textContent = e.message; }
+    });
+  });
+}
+
+function enlarge(id) {
+  el.photo.innerHTML = html`<div class="row"><strong>${here.id}</strong><button class="icon-btn" type="button" data-close aria-label="Close the photo">${raw(icon('close', 22))}</button></div><img src="${photoUrl(id)}" alt="Photo of board ${here.id}">`;
+  el.photo.showModal();
+}
+
+/* What people do */
+
+function keep() {
+  try { sessionStorage.setItem('look', JSON.stringify(look)); } catch { /* private window */ }
+  draw();
+}
+
+document.addEventListener('click', (event) => {
+  const hit = (name) => event.target.closest(`[data-${name}]`);
+  let on;
+  if ((on = hit('act'))) ask(on.dataset.act);
+  else if ((on = hit('photo'))) enlarge(on.dataset.photo);
+  else if ((on = hit('close'))) on.closest('dialog').close();
+  else if ((on = hit('only'))) { look.only = on.dataset.only; keep(); }
+  else if ((on = hit('sort'))) {
+    const key = on.dataset.sort;
+    // Reports start from the most, everything else from A or the riskiest.
+    look.down = look.sort === key ? !look.down : key === 'reports';
+    look.sort = key;
+    keep();
+  } else if (hit('clear')) {
+    Object.assign(look, { q: '', state: '', zone: '' });
+    el.q.value = '';
+    keep();
+    el.q.focus();
+  } else if (hit('again')) busy(hit('again'), 'Trying', refresh);
+  else if (hit('read')) busy(hit('read'), 'Trying', () => readBoard(here.id));
+  else if (event.target.closest('.id')) byKeyboard = event.detail === 0;
+  else if ((on = event.target.closest('#list tbody tr')) && !String(getSelection())) $('.id', on).click();
+});
+for (const box of [el.ask, el.photo]) box.addEventListener('click', (event) => { if (event.target === box && box === el.photo) box.close(); });
+
+el.list.addEventListener('keydown', (event) => {
+  const links = $$('.id', el.list);
+  const at = links.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: links.length - 1 }[event.key];
+  if (at < 0 || to === undefined) return;
+  event.preventDefault();
+  links[Math.max(0, Math.min(to, links.length - 1))].focus();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && here.id && !$('dialog[open]') && event.target !== el.q) location.hash = link(here.page);
+});
+
+el.q.value = look.q;
+el.q.addEventListener('input', () => { look.q = el.q.value; keep(); });
+el['by-state'].addEventListener('change', (e) => { look.state = e.target.value; keep(); });
+el['by-zone'].addEventListener('change', (e) => { look.zone = e.target.value; keep(); });
+
+$('#q-icon').innerHTML = icon('search', 20);
+el.again.innerHTML = icon('refresh', 18);
+el.again.addEventListener('click', refresh);
+addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - updatedAt > EVERY) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); }, EVERY);
+setInterval(drawFresh, 5000);
+
+here = readHash();
+draw();
+refresh();

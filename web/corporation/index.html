@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Today, Chennai billboards</title>
+<link rel="stylesheet" href="/shared/app.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#list">Skip to the list</a>
+<div class="desk" id="desk">
+
+  <header class="side">
+    <a class="brand" href="/">Chennai billboards</a>
+    <nav id="nav" aria-label="Pages"></nav>
+  </header>
+
+  <!-- Each part of the main column is its own section, so more can be added between them. -->
+  <main id="main">
+    <div class="head">
+      <div class="head-words" id="title"></div>
+      <div class="fresh">
+        <span id="fresh"></span>
+        <button class="icon-btn" id="again" type="button" aria-label="Update now" title="Update now"></button>
+      </div>
+    </div>
+
+    <section class="tools" id="tools" aria-label="Find a board" hidden>
+      <div class="field find">
+        <label for="q">Search</label>
+        <div class="find-box"><span id="q-icon"></span>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Board, street or company">
+        </div>
+      </div>
+      <div class="field"><label for="by-state">State</label><select id="by-state"></select></div>
+      <div class="field"><label for="by-zone">Zone</label><select id="by-zone"></select></div>
+    </section>
+    <div id="chips"></div>
+
+    <section id="list" tabindex="-1" aria-label="Boards"></section>
+    <p class="foot soft small" id="foot" hidden>Some of these are sample records, made up to show how this works.</p>
+  </main>
+
+  <aside class="panel" id="panel" tabindex="-1" aria-label="Open board" hidden></aside>
+</div>
+
+<dialog id="ask" aria-labelledby="ask-title"></dialog>
+<dialog id="photo" aria-label="Photo of the board"></dialog>
+<div class="sr" id="say" role="status"></div>
+</body>
+</html>
