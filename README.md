@@ -154,6 +154,7 @@ The comparison measures visible colour. It cannot establish why greenery disappe
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/notice.py` | Draft PDF from a single visit or citizen check |
 | `backend/hoarding/compare.py` | Match site photos, check removal and compare greenery |
+| `backend/hoarding/satellite.py` | Greenery lost near a board, from free satellite images |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/wind.py` | Forecast, alerts and practice storms |
 | `backend/hoarding/advice.py` | Suggested limits and tests for a spot or a zone |

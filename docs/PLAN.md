@@ -376,17 +376,54 @@ of 60 km/h or more between the photos.
 
 #### Satellite, in the background
 
-Free Sentinel 2 images, read without an account. One point covers 10 m, about one large crown.
+Built first, because it needs nobody on the street. `backend/hoarding/satellite.py`, shown on each
+board as **Greenery from space**, with the lost patch drawn on the city map.
 
-* Once a month, take the three newest clear images. Compare the view zone with the same month last
-  year and with greenery 100 to 300 m away.
-* A drop that shows in all three and not nearby asks for a photo. It never opens a review.
-* [One study on single large trees got 73 to 78% balanced accuracy, and about half its alarms were
-  wrong](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
-  Pruning and storms fooled it, and it is meant for monitoring over months.
-* For a board with no earlier photo, the [free 1 m tree height map from Meta and
-  WRI](https://registry.opendata.aws/dataforgood-fb-forestsv2/) can suggest where trees stood. Its
-  picture dates vary, so it is a clue and not a record. Chennai coverage still to be checked.
+**Free, with nothing to sign up for.** Sentinel 2 images from Microsoft's Planetary Computer, which
+[can be used without an account](https://planetarycomputer.microsoft.com/docs). No key and no card,
+so nothing can be billed. The service sometimes slows down and promises no uptime, so the app asks
+for one small square at a time, keeps every image, and carries on later if it is busy. The same
+images are in [Amazon's open data](https://registry.opendata.aws/sentinel-2-l2a-cogs/) if we ever need a second source.
+
+How it decides, for a square of 610 m around each board:
+
+1. Three clearest images from each January to May, for five years, and the three newest.
+2. Every point is compared with the rest of the square on the same days. Haze and a dry year change
+   the whole square. A clearing changes one patch.
+3. A patch counts if it was green, dropped, and stayed low in every later season, covers at least
+   1,000 square metres and comes within 100 m of the board.
+4. Images between the two seasons narrow down the dates.
+
+**Tested on a real clearing.** Trees in Panagal Park were [cut for the metro, as reported in July
+2022](https://www.livechennai.com/detailnews.asp?newsid=63417). Natesan Park, 500 m away, was left alone.
+
+| Check | Result |
+|---|---|
+| Gap between the two parks, 2020 to April 2022 | Close to zero |
+| Gap in every half year from 2023 to 2026 | Panagal 0.18 to 0.25 lower |
+| Largest loss of green in a 1.2 km square, with no hint where to look | Panagal Park, ten times the next one |
+| Dates found for the patch | Green on 30 April 2022, mostly bare by 10 January 2023 |
+| Spots within 170 m of Panagal that get flagged | 12 of 14 |
+| Spots more than 260 m away that get flagged | 2 of 103 |
+
+**Then on all 18 sample boards, with no hints.** 396 images. Eleven boards quiet, six with a clearing
+that has lasted, and one that shows only in the newest images. The largest of the six is beside
+Egmore station: 16,400 square metres gone between 25 May 2023 and 4 February 2024. Trees there were
+[being cut for the station in June 2023](https://www.livelaw.in/high-court/madras-high-court/madras-high-court-chennai-egmore-railway-station-abide-green-committees-order-tree-felling-231289).
+Panagal is another. The other four, on Arcot Road, Luz Church Road, Thiruvallur High Road and Mount Poonamallee Road, are clear in the pictures but
+nobody has checked them on the ground. TEY 0142 on Anna Salai is the new one to watch.
+
+Looking at Panagal alone would not have worked: its reading in 2019 was as low as in 2024. The limits were
+chosen on this one area, so they need checking on others.
+
+**What it cannot do.** One point is 10 m wide. It sees a clearing of about ten large trees and never
+one small tree. Clouds hide most of July to December, so the dates can be months apart. It never opens a
+review and never says who did it. An officer asks for a photo or records the reason, and lawful works
+like Panagal are exactly why that button is there.
+
+The [free 1 m tree height map from Meta and WRI](https://registry.opendata.aws/dataforgood-fb-forestsv2/)
+could suggest where single trees stood. Its picture dates vary, so it is a clue and not a record.
+Chennai coverage still to be checked. India's own LISS 4 images are finer, at 5.8 m, but need a login.
 
 #### From a flag to a decision
 
@@ -584,7 +621,7 @@ Steps 19 to 23 are the solid first version. Each one is useful without the next.
 | 21 | `feat(trees)`: compare tree by tree, then view zone against neighbours | 19, 20 | Cut, storm, leaf fall and poor photo cases each give the right answer | To do |
 | 22 | `feat(trees)`: when to check: triggers, due dates, gust lookup | 21, 9 | A new poster, a report and a storm each set the right date | To do |
 | 23 | `feat(trees)`: Trees section for officers, and the decision | 21, 22 | An officer can go from flag to outcome on one screen | To do |
-| 24 | `feat(trees)`: monthly satellite hint | 22 | A known clearing is noticed and 18 quiet boards stay quiet | To do |
+| 24 | `feat(trees)`: monthly satellite hint | | A known clearing is noticed with its dates | Done first, on request |
 | 25 | `feat(trees)`: recorded trees in the simulation and the driver's view | 19, 12 | The same view with and without the trees | To do |
 | 26 | `test(trees)`: 20 pairs of real photos taken on different days | 21 | No tree wrongly called gone | To do. The team takes the photos |
 
@@ -653,7 +690,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Do staff need to sign in? | Not for the demo. Needed before any public address |
 | What should the map look like? | Nearly flat, slight tilt, small 3D boards. Streets pale and simple, like a 3D map app |
 | How often to check trees in the way of a board? | Every 60 days, sooner when the advert changes |
-| Satellite in the first version of the tree check? | No. Photos first, satellite at step 24 |
+| Satellite in the first version of the tree check? | Yes, built first. It is a hint and photos stay the evidence |
 | Which real trees do we use for the 20 photo pairs? | Trees around the venue and campus |
 
 ## Rules we keep to
@@ -707,3 +744,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Street look simplified after two map references: pale buildings with faint windows, simple trees, place names. Shops, roof tanks, palms and lamps removed |
 | 17 Dec 2026 | Fixed a stray 0 that showed under the title of new requests and newly granted boards |
 | 17 Dec 2026 | Tree check planned in full: how, when and how often to compare. View zone against neighbours replaces the colour test. Not built yet |
+| 17 Dec 2026 | Greenery from space: free satellite images find clearings near a board. Tested on Panagal Park |
