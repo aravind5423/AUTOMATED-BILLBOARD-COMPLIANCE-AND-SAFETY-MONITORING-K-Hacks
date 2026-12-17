@@ -7,6 +7,7 @@ import { windAt } from './flow.js';
 import { heading, posts, postRadius } from './physics.js';
 import { traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
+import { effects } from './effects.js';
 
 const REACH = 150; // metres shown around the board
 const INK = '#211a14', ORANGE = '#f76b2d', RED = '#cf1020';
@@ -303,6 +304,8 @@ export function createScene(host, { street, board, onPick }) {
   /* ---------- Synthetic traffic ---------- */
   const vehicles = traffic(wide);
   const drive = fleet(scene, vehicles, REACH);
+  const weather = effects(scene);
+  let precipitation = 0, from = 0;
   let elapsed = 0, replay = null;
   drive(0);
 
@@ -638,7 +641,8 @@ export function createScene(host, { street, board, onPick }) {
     controls.update();
     camera.position.y = Math.max(1.2, camera.position.y);
     before(dt);
-    if (flow && wind.visible && dt) blow(still.matches ? 0 : dt);
+    const advance = still.matches || (replay && !replay.playing) ? 0 : dt * (replay?.pace ?? 1);
+    if (flow && wind.visible && advance) blow(advance);
     if (replay) {
       const down = replay.impact && replay.t >= replay.landedAt;
       drive(down ? replay.landedAt : replay.t, down ? replay.impact.vehicle : null);
@@ -646,6 +650,9 @@ export function createScene(host, { street, board, onPick }) {
       elapsed += dt;
       drive(elapsed);
     }
+    weather.shower(replay?.t ?? elapsed, still.matches ? 0 : precipitation, speed, from);
+    weather.burst(still.matches ? null : replay?.impact, replay ? replay.t - replay.landedAt : 0,
+      size.width, towards, precipitation > 0);
     measures.visible = layers.sizes && tilt < 0.06;
     const bearing = controls.getAzimuthalAngle();
     for (const n of names.children) n.rotation.y = n.userData.way + (Math.cos(n.userData.way - bearing) < 0 ? Math.PI : 0);
@@ -657,6 +664,7 @@ export function createScene(host, { street, board, onPick }) {
   return {
     setSize, setFlow, setFall, setTilt, views: Object.keys(views), boardSpot, onScreen, moveBy,
     setWind(kmh) { speed = kmh; },
+    setRain(mm, direction) { precipitation = mm; from = direction; },
     vehicles,
     replay(value) { replay = value; if (!value) drive(elapsed); },
     /** How worrying the fall zone looks: 0 hides the fill, 1 is full red. */

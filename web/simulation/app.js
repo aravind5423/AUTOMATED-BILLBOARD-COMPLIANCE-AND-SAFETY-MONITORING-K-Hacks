@@ -295,6 +295,7 @@ function resized(redraw = true) {
 }
 function update() {
   const o = work();
+  scene.setRain(s.rain, s.from);
   scene.setFall(o.towards, o.under.reach); scene.setDanger(o.share); if (!run) scene.setWind(s.peak);
   $('[data-verdict]').innerHTML = flow ? String(verdict(o)) : '<p>Calculating wind on this street…</p>';
   $('[data-run]').disabled = !flow;
