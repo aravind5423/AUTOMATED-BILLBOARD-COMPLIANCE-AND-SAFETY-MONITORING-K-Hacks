@@ -178,9 +178,9 @@ export async function makeMap(box, { boards, risks, openId, open, room, showAll 
     for (const b of now.boards) {
       if (!marks.has(b.id)) marks.set(b.id, pins.appendChild(document.createElement('div')));
       const mark = marks.get(b.id);
-      const look = `pin${b.id === now.openId ? ' open' : ''}${level(b) === 'at_risk' ? ' risk' : ''}`;
+      const look = `pin${b.planned ? ' asked' : ''}${b.id === now.openId ? ' open' : ''}${level(b) === 'at_risk' ? ' risk' : ''}`;
       if (mark.className !== look) mark.className = look;
-      const inside = String(html`${level(b) === 'at_risk' && html`<i class="pulse"></i>`}<b>${raw(stateIcon(stateOf(b), 18))}
+      const inside = String(html`${(level(b) === 'at_risk' || b.planned) && html`<i class="pulse"></i>`}<b>${raw(stateIcon(stateOf(b), 18))}
         ${b.tree_review && html`<span class="tree-mark">${raw(stateIcon('trees', 16))}</span>`}</b>`);
       if (mark.dataset.inside !== inside) { mark.dataset.inside = inside; mark.innerHTML = inside; }
     }
@@ -208,6 +208,10 @@ export async function makeMap(box, { boards, risks, openId, open, room, showAll 
         mark.style.setProperty('--up', `${(head.y - foot.y).toFixed(1)}px`);
         mark.style.setProperty('--aside', `${(head.x - foot.x).toFixed(1)}px`);
         mark.style.zIndex = Math.round(foot.y) + (b.id === now.openId ? 9000 : 0);
+        if (b.planned) {
+          mark.style.setProperty('--round', '22px');
+          mark.style.setProperty('--flat', Math.cos(cam.tilt).toFixed(3));
+        }
         if (level(b) === 'at_risk') {
           mark.style.setProperty('--round', `${(round * foot.near).toFixed(1)}px`);
           mark.firstElementChild.hidden = round > 320; // up close the pulse would fill the screen

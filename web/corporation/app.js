@@ -2,6 +2,10 @@
 import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, photoUrl, raw, rupees, size,
   stateIcon, stateTag, toast, when } from '/shared/app.js';
 import * as wind from './wind.js';
+import { drawing } from '/shared/drawing.js';
+import { showReport } from '/shared/report.js';
+import { areas } from './areas.js';
+import * as asked from './requests.js';
 import { evidence, reviewPhotos, trees, treeTag } from './evidence.js';
 
 const EVERY = 30000;
@@ -16,6 +20,8 @@ const el = Object.fromEntries(['desk', 'nav', 'main', 'title', 'fresh', 'again',
   'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say', 'alarm', 'banner', 'map', 'map-box', 'map-note', 'wind', 'key'].map((id) => [id, document.getElementById(id)]));
 
 let boards = null;             // the register, null until it first loads
+let requests = [];             // people asking for a new board
+let guide = null;              // suggested limits for every zone, read when that page first opens
 let demo = { enabled: false, deleted: [] };
 let updatedAt = 0;
 let problem = '';              // why the last update failed
@@ -53,9 +59,10 @@ const place = (b) => b.street ?? b.zone_name;
 const natural = new Intl.Collator('en', { numeric: true }).compare;
 const pages = {
   map: ['Map', 'map'],
-  today: ['Today', 'home'], all: ['All boards', 'list'], technicians: ['Technicians', 'tool'], notices: ['Notices', 'notice'],
+  requests: ['Requests', 'inbox'], today: ['Today', 'home'], all: ['All boards', 'list'], technicians: ['Technicians', 'tool'], notices: ['Notices', 'notice'],
+  areas: ['Area guide', 'ruler'],
 };
-const link = (page, id) => `#${page}${id ? `/board-${encodeURIComponent(id)}` : ''}`;
+const link = (page, id) => `#${page}${id ? `/${asked.isRequest(id) ? 'request' : 'board'}-${encodeURIComponent(id)}` : ''}`;
 const small = matchMedia('(max-width:899px)');
 
 /** Change a part of the page only if it differs, keeping focus and opened details as they were. */
@@ -77,7 +84,7 @@ function paint(box, markup) {
 /* Where we are: #today, #all/board-KOD%200031, or #board-KOD%200031 for the map */
 
 function readHash() {
-  const [, page, id] = /^#?(map|today|all|technicians|notices)?\/?(?:board-(.+))?$/.exec(location.hash) ?? [];
+  const [, page, id] = /^#?(map|requests|today|all|technicians|notices|areas)?\/?(?:(?:board|request)-(.+))?$/.exec(location.hash) ?? [];
   let board = null;
   try { board = id ? decodeURIComponent(id) : null; } catch { /* a broken link opens the list */ }
   return { page: page ?? 'map', id: board };
@@ -103,7 +110,7 @@ function route() {
     if (small.matches) scrollTo(0, 0);
     if (small.matches || byKeyboard) $('#panel-title')?.focus({ preventScroll: true });
     else $('tr.on', el.list)?.scrollIntoView({ block: 'nearest' });
-    el.say.textContent = `Board ${here.id} is open`;
+    el.say.textContent = `${asked.isRequest(here.id) ? 'Request' : 'Board'} ${here.id} is open`;
     readBoard(here.id);
   } else if (newBoard && here.page === before.page) {
     // Closed: go back to the row it came from.
@@ -116,15 +123,22 @@ function route() {
 
 /* Reading from the server */
 
-const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last, b.tree_review]);
+/** Tell the officer about requests that came in while the page was open. */
+function announce(fresh) {
+  if (fresh.length) toast(fresh.length === 1 ? `New request from ${fresh[0].name}, ${fresh[0].street ?? fresh[0].zone_name}` : `${fresh.length} new requests`);
+}
+
+const markOf = (b) => b.code ? JSON.stringify([b.state, b.revision, b.reports]) : JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last, b.tree_review]);
 
 async function refresh() {
   const mine = ++newest;
   readWind();
   el.again.setAttribute('aria-busy', 'true');
   try {
-    const [next, session] = await Promise.all([api('/boards'), api('/demo')]);
+    const [next, session, asks] = await Promise.all([api('/boards'), api('/demo'), api('/permits')]);
     if (mine !== newest) return;
+    if (boards) announce(asks.filter((r) => r.state === 'new' && !requests.some((x) => x.code === r.code && x.revision === r.revision)));
+    requests = asks;
     demo = session;
     boards = next;
     for (const id of demo.deleted) { full.delete(id); mark.delete(id); }
@@ -142,7 +156,7 @@ async function refresh() {
   }
   draw();
   if (problem) return;
-  const open = boards.find((b) => b.id === here.id);
+  const open = asked.isRequest(here.id) ? requests.find((r) => r.code === here.id) : boards.find((b) => b.id === here.id);
   if (here.id && (!open || mark.get(here.id) !== markOf(open))) readBoard(here.id);
 }
 
@@ -156,10 +170,10 @@ async function readWind() {
 }
 
 async function readBoard(id) {
-  const listed = boards?.find((b) => b.id === id);
+  const listed = asked.isRequest(id) ? requests.find((r) => r.code === id) : boards?.find((b) => b.id === id);
   const seen = listed && markOf(listed);
   try {
-    full.set(id, await api(`/boards/${encodeURIComponent(id)}`));
+    full.set(id, await api(`/${asked.isRequest(id) ? 'permits' : 'boards'}/${encodeURIComponent(id)}`));
     if (seen) mark.set(id, seen);
     if (id === here.id) panelError = '';
   } catch (e) {
@@ -247,7 +261,35 @@ function forToday() {
   });
 }
 
+/** Requests use the same table as boards, with their own columns. */
+function requestTable(rows) {
+  const names = Object.entries(asked.COLUMNS);
+  return html`<table class="in-requests"><thead><tr><th scope="col">Request</th>${names.map(([key, c]) => html`<th scope="col" class="c-${key}${c.right ? ' right' : ''}">${c.name}</th>`)}</tr></thead>
+    <tbody>${rows.map((r) => html`<tr${raw(r.code === here.id ? ' class="on"' : '')}><td>${idCell({ ...r, id: r.code })}</td>
+      ${names.map(([key, c]) => html`<td class="c-${key}${c.right ? ' right' : ''}">${c.cell(r)}</td>`)}</tr>`)}</tbody></table>`;
+}
+
 const views = {
+  requests() {
+    const waiting = requests.filter((r) => r.state === 'new').length;
+    return {
+      title: waiting ? `${many(waiting, 'new request')} to answer` : 'No requests waiting',
+      sub: requests.length ? 'People asking to put up a board. The longest wait comes first.' : '',
+      body: requests.length ? requestTable(requests)
+        : empty('inbox', 'Nobody has asked for a new board', 'Requests sent from the public page show up here and on the map.', html`<a class="btn small" href="/request/">See the public page</a>`),
+    };
+  },
+  areas() {
+    if (!guide) {
+      guide = {}; // asked for once
+      api('/areas').then((data) => { guide = data; }, (e) => { guide = { problem: e.message }; }).finally(draw);
+    }
+    return {
+      title: 'Area guide', sub: 'Suggested limits and tests for new boards in each zone.',
+      body: guide.zones ? areas(guide, requests.filter((r) => r.state === 'new'))
+        : guide.problem ? empty('offline', 'We could not load the area guide', guide.problem) : html`<div class="bone" style="--h:320px"></div>`,
+    };
+  },
   today() {
     const rows = forToday();
     const noticed = rows.filter(hasNotice).length;
@@ -339,7 +381,7 @@ function draw() {
     paint(el.list, view.body);
     if (view.found !== undefined && view.found !== draw.found) { draw.found = view.found; el.say.textContent = view.found; }
     drawFilters();
-    el.foot.hidden = !boards.some((b) => b.sample);
+    el.foot.hidden = !boards.some((b) => b.sample) || ['areas', 'requests'].includes(here.page);
     el.foot.textContent = boards.every((b) => b.sample)
       ? 'All billboard pins are simulated. Street locations are real.'
       : 'Pins marked as samples are simulated. Other reports still need site checks.';
@@ -409,7 +451,8 @@ function drawMap() {
   el.key.hidden = !boards || Boolean(note);
   if (!boards) return;
   if (!boards.some((b) => b.tree_review)) treesOnly = false;
-  const visible = boards.filter((b) => b.id === here.id || (treesOnly ? b.tree_review : b.state !== 'removed'));
+  const visible = boards.filter((b) => b.id === here.id || (treesOnly ? b.tree_review : b.state !== 'removed'))
+    .concat(requests.filter((r) => !treesOnly && r.state === 'new').map(asked.pin));
   drawKey(visible);
   const now = { boards: visible, risks: air?.risks, openId: here.id };
   if (map) { map.set(now); map.retry(); return; }
@@ -429,7 +472,7 @@ function filterTrees(enabled) {
 }
 
 function drawKey(visible) {
-  const groups = ['wind_risk', ...RISK.filter((s) => s !== 'wind_risk' && s !== 'removed')];
+  const groups = ['request', 'wind_risk', ...RISK.filter((s) => s !== 'wind_risk' && s !== 'removed')];
   const counts = groups.map((s) => [s, visible.filter((b) => (s === 'wind_risk' ? atRisk(b) : b.state === s && !atRisk(b))).length]);
   const count = boards.filter((b) => b.tree_review).length;
   paint(el.key, html`${count > 0 && html`<li><button class="tree-key" data-tree-layer data-key="layer" aria-pressed="${String(treesOnly)}">
@@ -460,7 +503,7 @@ function showAtRisk() {
 
 function drawNav() {
   const count = boards && {
-    map: '', today: boards.filter(needsOfficer).length, all: boards.length,
+    map: '', requests: requests.filter((r) => r.state === 'new').length, areas: '', today: boards.filter(needsOfficer).length, all: boards.length,
     technicians: boards.filter((b) => b.job).length, notices: boards.filter(hasNotice).length,
   };
   paint(el.nav, Object.entries(pages).map(([key, [name, picture]]) => html`
@@ -508,13 +551,19 @@ function drawPanel() {
   const told = risk?.level === 'at_risk' ? 'at_risk' : risk?.level === 'watch' ? 'watch' : '';
   part('top', html`<a class="btn plain panel-back" href="${link(here.page)}">${raw(icon('back', 20))}Back</a>
     <h2 id="panel-title" tabindex="-1">${here.id}</h2>
-    <a class="icon-btn panel-x" href="${link(here.page)}" aria-label="Close this board" title="Close">${raw(icon('close', 22))}</a>`, 'panel-top');
+    <a class="icon-btn panel-x" href="${link(here.page)}" aria-label="Close" title="Close">${raw(icon('close', 22))}</a>`, 'panel-top');
+  if (asked.isRequest(here.id) && b) {
+    const own = { summary: asked.summary(b), size: asked.plan(b), findings: asked.checks(b), wind: asked.tests(b), reports: asked.reports(b), licence: asked.applicant(b), past: asked.past(b) };
+    for (const name of PARTS.slice(1, -1)) part(name, own[name] ?? '', name === 'summary' ? 'part first' : 'part');
+    part('acts', asked.acts(b), 'acts');
+    return;
+  }
   part('risk', told && html`${raw(icon('wind', 24))}<div><p class="strong">${practising() ? 'Practice. ' : ''}${told === 'at_risk' ? 'At risk in this wind' : 'Watch this board'}</p>
     <p>${risk.why}. The peak is ${wind.momentOf(risk.at) === 'now' ? '' : 'at '}${wind.momentOf(risk.at)}.</p></div>`, `wind-says ${told}`);
   if (!b) {
     for (const name of PARTS.slice(3)) part(name, '');
     part('summary', panelError
-      ? html`<p class="why">We could not open this board</p><p>${panelError}</p><div class="row"><button class="btn small" type="button" data-read>Try again</button><a class="btn plain" href="${link(here.page)}">Back to the list</a></div>`
+      ? html`<p class="why">We could not open this ${asked.isRequest(here.id) ? 'request' : 'board'}</p><p>${panelError}</p><div class="row"><button class="btn small" type="button" data-read>Try again</button><a class="btn plain" href="${link(here.page)}">Back to the list</a></div>`
       : html`${listed && stateTag(listed.state)}<p class="sr">Loading</p><div class="bone" style="--h:28px;width:70%"></div><div class="bone" style="--h:220px"></div><div class="bone" style="--h:140px"></div>`, 'part first');
     return;
   }
@@ -540,35 +589,6 @@ function summary(b) {
     ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}
     <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>
     ${demo.enabled && html`<div class="row demo-action"><span class="soft small">Temporary demo action</span>${deleteButton(b.id)}</div>`}`;
-}
-
-/** Both outlines at the same scale, standing on the same ground. */
-function drawing(real, allowed, over) {
-  const W = 440;
-  const shapes = [real, allowed].filter(Boolean);
-  const top = Math.max(...shapes.map((s) => s.gap + s.h), 4);
-  const wide = Math.max(...shapes.map((s) => s.w), 4);
-  const k = Math.min((W - 100) / wide, 210 / top);
-  const H = top * k + 42;
-  const ground = H - 8;
-  const mid = 46 + (W - 46) / 2;
-  const rect = (s) => ({ x: mid - s.w * k / 2, y: ground - (s.gap + s.h) * k, w: s.w * k, h: s.h * k });
-  const box = (r, style) => html`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="2" style="${style}"/>`;
-  const a = real && rect(real);
-  const c = allowed && rect(allowed);
-  const main = a ?? c;
-  const labelY = Math.min(...[a, c].filter(Boolean).map((r) => r.y)) - 10;
-  const poles = [0.25, 0.75].map((f) => html`<path d="M${(main.x + main.w * f).toFixed(1)} ${(main.y + main.h).toFixed(1)}V${ground.toFixed(1)}" stroke="var(--soft)" stroke-width="4"/>`);
-  const words = [real && `measured ${size(real.w, real.h)}`, allowed && `licensed ${size(allowed.w, allowed.h)}`].filter(Boolean).join(', ');
-  const p = 1.7 * k; // a person, to give a sense of scale
-  return html`<svg class="draw" viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="Drawn to scale: ${words}">
-    ${poles}<path d="M0 ${ground.toFixed(1)}H${W}" stroke="var(--soft)" stroke-width="2"/>
-    <g fill="var(--soft)"><circle cx="22" cy="${(ground - p * .88).toFixed(1)}" r="${(p * .12).toFixed(1)}"/><rect x="${(22 - p * .13).toFixed(1)}" y="${(ground - p * .72).toFixed(1)}" width="${(p * .26).toFixed(1)}" height="${(p * .72).toFixed(1)}" rx="${(p * .12).toFixed(1)}"/></g>
-    ${a && box(a, over ? 'fill:color-mix(in srgb,var(--breaks_rule) 20%,var(--card));stroke:var(--breaks_rule);stroke-width:2.5' : 'fill:var(--shade);stroke:var(--ink);stroke-width:2.5')}
-    ${c && box(c, `fill:${over || !a ? 'var(--card)' : 'none'};stroke:var(--ink);stroke-width:2;stroke-dasharray:7 5`)}
-    ${a && html`<text x="${mid}" y="${labelY.toFixed(1)}" text-anchor="middle" class="${over ? 'big' : ''}">Measured ${size(real.w, real.h)}</text>`}
-    ${c && html`<text x="${mid}" y="${(c.y + c.h / 2 - 4).toFixed(1)}" text-anchor="middle">Licensed<tspan x="${mid}" dy="20">${size(allowed.w, allowed.h)}</tspan></text>`}
-  </svg>`;
 }
 
 function sizes(b) {
@@ -839,6 +859,16 @@ document.addEventListener('click', (event) => {
   if ((on = hit('delete'))) askDelete(on.dataset.delete);
   else if ((on = hit('restore'))) busy(on, 'Restoring', () => changeDemoBoard(on.dataset.restore, false)).catch(e => toast(e.message));
   else if ((on = hit('act'))) ask(on.dataset.act);
+  else if ((on = hit('answer'))) {
+    asked.ask(el.ask, full.get(here.id), on.dataset.answer, (after) => {
+      full.set(after.code, after);
+      toast({ granted: `Permission granted. It is now board ${after.board_id}.`, refused: 'Permission refused.', changes: 'Sent back for changes.' }[after.state]);
+      refresh();
+    });
+  } else if ((on = hit('sheet'))) {
+    const r = full.get(here.id);
+    showReport({ ...r.reports[on.dataset.sheet].data, planned: true }, r.code);
+  }
   else if (hit('reference')) ask('reference');
   else if (hit('tree-layer')) filterTrees(!treesOnly);
   else if ((on = hit('draft'))) downloadDraft(on);
