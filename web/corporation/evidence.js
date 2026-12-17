@@ -1,10 +1,39 @@
 // Officer review of one original site photo and the view after removal.
-import { $, api, busy, day, html, photoUrl, uploadPhoto } from '/shared/app.js';
+import { $, api, busy, day, html, photoUrl, stateTag, uploadPhoto } from '/shared/app.js';
 import { createTapper, STEPS } from '/shared/tapper.js';
 
-const photo = (id, label) => html`<figure><button type="button" class="shot" data-photo="${id}">
-  <img src="${photoUrl(id)}" alt="${label}"></button><figcaption>${label}</figcaption></figure>`;
-export const pair = (before, after, label) => html`<div class="evidence">${photo(before, 'Reference')}${photo(after, label)}</div>`;
+const photo = (id, label, box) => html`<figure><button type="button" class="shot" data-photo="${id}">
+  <img src="${photoUrl(id)}" alt="${label}">
+  ${box && html`<span class="patch" aria-hidden="true" style="left:${box[0]*100}%;top:${box[1]*100}%;width:${box[2]*100}%;height:${box[3]*100}%"></span>`}
+  </button><figcaption>${label}</figcaption></figure>`;
+const pair = (before, after, label, box) => html`<div class="evidence">${photo(before, 'Reference', box)}${photo(after, label)}</div>`;
+
+export const treeTag = (b) => b.tree_review && stateTag('trees',
+  b.tree_review.status === 'flagged' ? 'Tree change to review' : 'Tree permit to check');
+
+function comparison(b, visit) {
+  const data = visit.data, g = data.greenery;
+  const permit = { yes: 'Permit reported', no: 'No permit reported', unknown: 'Permit not checked' };
+  return html`<div class="stack" style="--gap:8px">
+    <p class="soft small">${day(visit.at)} · ${permit[data.green_permit]}${data.storm_damage && ' · Storm damage reported'}</p>
+    ${data.problems.includes('tree_cut') && html`<p>Technician marked tree damage.</p>`}
+    ${g.status === 'unknown' ? html`<p>Photos could not be compared. ${g.reason}.</p>` : html`
+      <p class="strong">${g.status === 'loss' ? 'A green patch is missing' : 'No large green patch is missing'}</p>
+      ${pair(b.reference.photo_id, data.photo_id, 'Visit', g.box)}
+      <p class="small">Green cover in the shared view went from ${g.before_pct}% to ${g.after_pct}%.</p>
+      ${g.box && html`<p class="soft small">The outline marks the largest change in the original view. Check for blocked views, pruning and changes in light before drawing a conclusion.</p>`}`}</div>`;
+}
+
+export function trees(b) {
+  const visits = b.visits.filter((v) => v.data.greenery);
+  if (!visits.length) return '';
+  const first = visits.find((v) => v.id === b.tree_review?.visit_id) ?? visits[0];
+  const others = visits.filter((v) => v !== first);
+  return html`<h3>Tree check</h3>${treeTag(b)}${comparison(b, first)}
+    ${others.length > 0 && html`<details data-name="tree-history"><summary>Other tree checks (${others.length})</summary>
+      <div class="stack">${others.map((v) => comparison(b, v))}</div></details>`}
+    ${b.tree_review && html`<button class="btn small" type="button" data-act="resolve_trees" data-key="trees">Complete tree review</button>`}`;
+}
 
 export function evidence(b) {
   return html`${b.removals.map((proof) => html`<h3>Removal verified on ${day(proof.at)}</h3>

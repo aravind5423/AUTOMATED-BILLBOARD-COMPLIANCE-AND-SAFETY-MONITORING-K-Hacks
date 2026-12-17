@@ -65,6 +65,17 @@ Use a new photo from the same viewpoint. Look at both images before you confirm.
 checks landmarks and visible changes. It cannot prove when a photo was taken or detect every
 obstruction. An unmatched view leaves the case open.
 
+## Compare nearby trees
+
+Approve a reference photo before a technician visits. On the phone, match the reference view
+and record the Green Committee permit and any storm damage. When the visit arrives, the server
+compares the shared street area outside the board. Missing or poorly matched photos show as
+unchecked. An observation by a technician can still start a review without a photo.
+
+In the dashboard choose **Tree reviews** in Today or on the map. Open a board to see the
+original patch outlined and the new view. **Complete tree review** requires a staff note.
+The comparison measures visible colour. It cannot establish why greenery disappeared.
+
 ## Where things live
 
 | Path | Purpose |
@@ -75,6 +86,7 @@ obstruction. An unmatched view leaves the case open.
 | `backend/hoarding/match.py` | Finds which registered board a photo shows |
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/notice.py` | Draft PDF from a single visit or citizen check |
+| `backend/hoarding/compare.py` | Match site photos, check removal and compare greenery |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/wind.py` | Forecast, alerts and practice storms |
 | `backend/hoarding/streets.py` | Real surroundings of a board |

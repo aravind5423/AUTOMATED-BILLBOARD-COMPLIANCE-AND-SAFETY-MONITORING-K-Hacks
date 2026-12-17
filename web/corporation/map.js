@@ -82,7 +82,7 @@ const points = (list) => ({ type: 'FeatureCollection', features: list });
 
 /** Load MapLibre and draw the map. Throws if this browser cannot.
     `open(id)` is called when someone picks a board, `room()` says how much of the edges is covered. */
-export async function makeMap(box, { boards, risks, openId, open, room }) {
+export async function makeMap(box, { boards, risks, openId, open, room, showAll }) {
   const [gl] = await Promise.all([import('/shared/map/maplibre-gl.mjs'), styleSheet('/shared/map/maplibre-gl.css')]);
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('No WebGL');
   gl.addProtocol('streets', streets);
@@ -180,7 +180,8 @@ export async function makeMap(box, { boards, risks, openId, open, room }) {
       const mark = marks.get(b.id);
       const look = `pin${b.id === now.openId ? ' open' : ''}${level(b) === 'at_risk' ? ' risk' : ''}`;
       if (mark.className !== look) mark.className = look;
-      const inside = String(html`${level(b) === 'at_risk' && html`<i class="pulse"></i>`}<b>${raw(stateIcon(stateOf(b), 18))}</b>`);
+      const inside = String(html`${level(b) === 'at_risk' && html`<i class="pulse"></i>`}<b>${raw(stateIcon(stateOf(b), 18))}
+        ${b.tree_review && html`<span class="tree-mark">${raw(stateIcon('trees', 16))}</span>`}</b>`);
       if (mark.dataset.inside !== inside) { mark.dataset.inside = inside; mark.innerHTML = inside; }
     }
   }
@@ -286,7 +287,7 @@ export async function makeMap(box, { boards, risks, openId, open, room }) {
     if (what === 'in' || what === 'out') map.easeTo({ zoom: map.getZoom() + (what === 'in' ? 1 : -1), around: middle(), duration: 250 });
     else if (what === 'tilt') map.easeTo({ pitch: map.getPitch() < 12 ? TILT : 0, duration: 400 });
     else if (what === 'north') map.easeTo({ bearing: 0, duration: 300 });
-    else if (what === 'all') show(now.boards);
+    else if (what === 'all') showAll();
   });
   box.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !pick.hidden) { event.stopPropagation(); closePick(); }
@@ -341,7 +342,7 @@ export async function makeMap(box, { boards, risks, openId, open, room }) {
       const opened = next.openId && next.openId !== now.openId;
       now = next;
       if (map.getSource('spots')) {
-        const same = JSON.stringify([now.openId, now.boards.map((b) => [b.id, b.lat, b.lon, stateOf(b), level(b), b.certificate])]);
+        const same = JSON.stringify([now.openId, now.boards.map((b) => [b.id, b.lat, b.lon, stateOf(b), level(b), b.certificate, b.tree_review?.status])]);
         if (same !== this.same) { this.same = same; drawSpots(); drawBoards(true); placeMarks(); }
       }
       if (opened) requestAnimationFrame(() => { map.resize(); goTo(now.openId); }); // after the panel has taken its room

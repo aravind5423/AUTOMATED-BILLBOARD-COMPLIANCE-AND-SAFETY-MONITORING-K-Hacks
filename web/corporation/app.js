@@ -2,15 +2,15 @@
 import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, photoUrl, raw, rupees, size,
   stateIcon, stateTag, toast, when } from '/shared/app.js';
 import * as wind from './wind.js';
-import { evidence, reviewPhotos } from './evidence.js';
+import { evidence, reviewPhotos, trees, treeTag } from './evidence.js';
 
 const EVERY = 30000;
 const DAY = 86400000;
-// Riskiest first. Only the first three need an officer.
+// The first three are board states needing an officer. Wind and tree reviews can overlap them.
 const RISK = ['breaks_rule', 'not_registered', 'needs_technician', 'wind_risk', 'trees', 'unknown', 'ok', 'closed', 'removed'];
 const NEEDS_OFFICER = RISK.slice(0, 3);
 // A board at risk in the coming wind needs an officer too, whatever its own state.
-const GROUPS = [...NEEDS_OFFICER, 'wind_risk'];
+const GROUPS = [...NEEDS_OFFICER, 'wind_risk', 'trees'];
 
 const el = Object.fromEntries(['desk', 'nav', 'main', 'title', 'fresh', 'again', 'tools', 'q', 'by-state', 'by-zone',
   'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say', 'alarm', 'banner', 'map', 'map-box', 'map-note', 'wind', 'key'].map((id) => [id, document.getElementById(id)]));
@@ -45,8 +45,8 @@ const atRisk = (b) => gust(b)?.level === 'at_risk';
 const practising = () => air?.mode === 'practice';
 const windWhy = (b) => `${practising() ? 'Practice. ' : ''}${gust(b).why}`;
 const stateNeeds = (b) => NEEDS_OFFICER.includes(b.state);
-const needsOfficer = (b) => stateNeeds(b) || atRisk(b);
-const inGroup = (b, group) => (group === 'wind_risk' ? atRisk(b) : b.state === group);
+const needsOfficer = (b) => stateNeeds(b) || atRisk(b) || Boolean(b.tree_review);
+const inGroup = (b, group) => group === 'trees' ? Boolean(b.tree_review) : group === 'wind_risk' ? atRisk(b) : b.state === group;
 const why = (b) => (b.urgent ? 'Urgent. Parts hanging loose' : b.state_why);
 const place = (b) => b.street ?? b.zone_name;
 const natural = new Intl.Collator('en', { numeric: true }).compare;
@@ -115,7 +115,7 @@ function route() {
 
 /* Reading from the server */
 
-const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last]);
+const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last, b.tree_review]);
 
 async function refresh() {
   const mine = ++newest;
@@ -183,8 +183,8 @@ function news(b) {
   const who = last.who === 'Citizen' ? 'Citizen report' : last.who.split(' ')[0]; // names are in the panel
   return html`<span class="num">${when(last.at)}</span><span class="sub">${who}</span>`;
 }
-const stateCell = (b) => (here.page !== 'today' ? stateTag(b.state)
-  : html`${atRisk(b) && stateTag('wind_risk')}${(stateNeeds(b) || !atRisk(b)) && stateTag(b.state)}<span class="sub tuck">${reason(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`);
+const stateCell = (b) => html`${atRisk(b) && stateTag('wind_risk')}${stateTag(b.state)}${treeTag(b)}
+  ${here.page === 'today' && html`<span class="sub tuck">${reason(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`}`;
 /** The wind comes first when it is what puts the board on the list. */
 const reason = (b) => (atRisk(b) ? windWhy(b) : why(b));
 
@@ -257,7 +257,7 @@ const views = {
   },
   all() {
     const words = look.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const found = boards.filter((b) => (!look.state || b.state === look.state) && (!look.zone || b.zone_name === look.zone)
+    const found = boards.filter((b) => (!look.state || inGroup(b, look.state)) && (!look.zone || b.zone_name === look.zone)
       && words.every((w) => [b.id, b.street, b.licensee, b.licence_no].some((v) => v?.toLowerCase().includes(w))
         || `${b.id} ${b.licence_no}`.toLowerCase().includes(look.q.trim().toLowerCase())));
     const by = (COLUMNS[look.sort]?.by ?? COLUMNS.id.by);
@@ -376,6 +376,7 @@ function askStorm() {
 let map = null;
 let mapState = '';             // '', loading, ready or failed
 let wanted = null;             // boards to show as soon as the map is ready
+let treesOnly = false;
 
 function drawMap() {
   const open = windOpen ?? !(small.matches || (here.id && innerWidth < 1600));
@@ -388,20 +389,33 @@ function drawMap() {
   paint(el['map-note'], note);
   el.key.hidden = !boards || Boolean(note);
   if (!boards) return;
-  drawKey();
-  const now = { boards: boards.filter((b) => b.state !== 'removed' || b.id === here.id), risks: air?.risks, openId: here.id };
+  if (!boards.some((b) => b.tree_review)) treesOnly = false;
+  const visible = boards.filter((b) => b.id === here.id || (treesOnly ? b.tree_review : b.state !== 'removed'));
+  drawKey(visible);
+  const now = { boards: visible, risks: air?.risks, openId: here.id };
   if (map) { map.set(now); map.retry(); return; }
   if (mapState) return;
   mapState = 'loading';
-  import('./map.js').then(({ makeMap }) => makeMap(el['map-box'], { ...now, open: openFromMap, room: roomOnMap }))
+  import('./map.js').then(({ makeMap }) => makeMap(el['map-box'], {
+    ...now, open: openFromMap, room: roomOnMap, showAll: () => filterTrees(false),
+  }))
     .then((made) => { map = made; mapState = 'ready'; if (wanted) map.show(wanted); }, () => { mapState = 'failed'; el['map-box'].replaceChildren(); })
     .then(draw);
 }
 
-function drawKey() {
+function filterTrees(enabled) {
+  treesOnly = enabled;
+  drawMap();
+  map?.show(boards.filter((b) => enabled ? b.tree_review : b.state !== 'removed').map((b) => b.id));
+}
+
+function drawKey(visible) {
   const groups = ['wind_risk', ...RISK.filter((s) => s !== 'wind_risk' && s !== 'removed')];
-  const counts = groups.map((s) => [s, boards.filter((b) => (s === 'wind_risk' ? atRisk(b) : b.state === s && !atRisk(b))).length]);
-  paint(el.key, html`${counts.filter(([, n]) => n).map(([s, n]) => html`<li>${raw(stateIcon(s, 18))}${STATES[s]} <b class="num">${n}</b></li>`)}
+  const counts = groups.map((s) => [s, visible.filter((b) => (s === 'wind_risk' ? atRisk(b) : b.state === s && !atRisk(b))).length]);
+  const count = boards.filter((b) => b.tree_review).length;
+  paint(el.key, html`${count > 0 && html`<li><button class="tree-key" data-tree-layer data-key="layer" aria-pressed="${String(treesOnly)}">
+    ${raw(stateIcon('trees', 18))}${treesOnly ? 'Clear tree filter' : `Tree reviews (${count})`}</button></li>`}
+    ${counts.filter(([, n]) => n).map(([s, n]) => html`<li>${raw(stateIcon(s, 18))}${STATES[s]} <b class="num">${n}</b></li>`)}
     ${boards.some((b) => b.sample) && html`<li class="soft">Sample records</li>`}`);
 }
 
@@ -417,6 +431,7 @@ function roomOnMap() {
 }
 
 function showAtRisk() {
+  treesOnly = false;
   const ids = boards.filter(atRisk).map((b) => b.id);
   const go = () => { if (map) map.show(ids); else wanted = ids; };
   if (here.page === 'map' && !here.id) { go(); return; }
@@ -443,7 +458,7 @@ function drawFresh() {
 
 function drawFilters() {
   const option = (value, text, now) => html`<option value="${value}"${raw(value === now ? ' selected' : '')}>${text}</option>`;
-  const states = RISK.filter((s) => s === look.state || boards.some((b) => b.state === s));
+  const states = RISK.filter((s) => s === look.state || boards.some((b) => inGroup(b, s)));
   const zones = [...new Set(boards.map((b) => b.zone_name))].sort(natural);
   paint(el['by-state'], [option('', 'All states', look.state), ...states.map((s) => option(s, STATES[s], look.state))].join(''));
   paint(el['by-zone'], [option('', 'All zones', look.zone), ...zones.map((z) => option(z, z, look.zone))].join(''));
@@ -453,7 +468,7 @@ function drawFilters() {
 
 /* The open board. Each part repaints by itself, so a refresh never disturbs the rest. */
 
-const PARTS = ['top', 'risk', 'summary', 'photo', 'evidence', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
+const PARTS = ['top', 'risk', 'summary', 'trees', 'photo', 'evidence', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
 
 function drawPanel() {
   el.panel.hidden = !here.id;
@@ -485,6 +500,7 @@ function drawPanel() {
     return;
   }
   part('summary', summary(b), 'part first');
+  part('trees', trees(b));
   part('photo', b.photo && html`<button class="shot" type="button" data-photo="${b.photo}" data-key="photo"><img src="${photoUrl(b.photo)}" alt="Latest photo of board ${b.id}" width="640"><span>See the whole photo</span></button>`, 'part joined');
   part('evidence', evidence(b));
   part('size', sizes(b));
@@ -631,6 +647,12 @@ function licence(b) {
 /* Decisions */
 
 const ACTIONS = {
+  resolve_trees: {
+    button: 'Complete tree review', go: 'Complete tree review', doing: 'Saving', note: 'What did you verify?',
+    says: (b) => [`Record what explains the tree change at ${b.id}. Other findings and notices stay open.`,
+      'A job only about this tree check will close too.'],
+    done: (b) => `Tree review completed for ${b.id}.`,
+  },
   notice_sent: {
     button: 'Record a notice as sent', go: 'Record notice as sent', doing: 'Recording',
     says: (b) => [`This only records that ${b.licensee ?? 'the owner'} was sent a notice. It does not send one, so send it first.`,
@@ -720,13 +742,13 @@ function ask(action) {
   const a = ACTIONS[action];
   const delivery = action === 'notice_received';
   el.ask.innerHTML = html`<form>
-    <h2 id="ask-title">${a.go === a.button ? a.button : 'Record a notice as sent'}</h2>
+    <h2 id="ask-title">${a.button}</h2>
     <div class="stack" style="--gap:8px">${a.says(b).filter(Boolean).map((line) => html`<p>${line}</p>`)}</div>
     ${delivery && html`<div class="field"><label for="received">Date received</label>
       <input id="received" type="date" required min="${chennaiDate.format(new Date(b.notice_at))}" max="${chennaiDate.format(new Date())}"></div>`}
-    <div class="field"><label for="note">${a.note ?? 'Note'} <span class="soft" style="font-weight:400">(optional)</span></label>
+    <div class="field"><label for="note">${a.note ?? 'Note'} ${action !== 'resolve_trees' && html`<span class="soft" style="font-weight:400">(optional)</span>`}</label>
       ${b.reports.length > 0 && html`<p class="hint" id="note-hint">Only staff can read this. People who reported the board see the decision, not your note.</p>`}
-      <textarea id="note" maxlength="1000"${raw(b.reports.length ? ' aria-describedby="note-hint"' : '')}></textarea></div>
+      <textarea id="note" maxlength="1000" ${action === 'resolve_trees' && 'required'}${raw(b.reports.length ? ' aria-describedby="note-hint"' : '')}></textarea></div>
     <p class="error" role="alert"></p>
     <div class="row"><button class="btn main" type="submit">${a.go}</button><button class="btn plain" type="button" data-close>Cancel</button></div></form>`;
   el.ask.showModal();
@@ -768,6 +790,7 @@ document.addEventListener('click', (event) => {
   let on;
   if ((on = hit('act'))) ask(on.dataset.act);
   else if (hit('reference')) ask('reference');
+  else if (hit('tree-layer')) filterTrees(!treesOnly);
   else if ((on = hit('draft'))) downloadDraft(on);
   else if ((on = hit('photo'))) enlarge(on.dataset.photo);
   else if ((on = hit('close'))) on.closest('dialog').close();

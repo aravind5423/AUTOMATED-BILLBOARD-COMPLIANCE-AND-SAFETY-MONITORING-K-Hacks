@@ -348,7 +348,7 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels | To do |
-| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | To do |
+| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | Built and tested on drawn scenes. Field validation in step 17 |
 | 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos | To do |
 | 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | Draft, reply deadline and removal review built. Field validation in step 17 |
 
@@ -460,3 +460,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Tested removal in Chrome with drawn streets. A different street failed and the matching view closed the case |
 | 17 Dec 2026 | Added a local greenery comparison that ignores the advert and highlights a missing patch |
 | 17 Dec 2026 | Technician visits now check for greenery changes and keep tree reviews separate from board decisions |
+| 17 Dec 2026 | Tree reviews appear in Today, All boards and on the map. Officers compare the photos and record a decision |
