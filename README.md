@@ -48,6 +48,17 @@ and the streets of boards outside the sample.
 
 Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
 
+## Try a draft notice
+
+Open [sample KOD 0057](http://localhost:8000/corporation/#today/board-KOD%200057) on a fresh
+register and choose **Download draft notice (PDF)**. The download leaves the record unchanged.
+The PDF is for officer review. It excludes staff notes, report text and contact details.
+
+After sending a notice outside the app, choose **Record a notice as sent**. In **Notices**,
+choose **Record delivery** and enter the date on the proof of receipt. Older records keep
+their sent date and wait for confirmation. For licensed hoardings the server calculates
+the reply date in Chennai time. Other notices have no automatic reply date.
+
 ## Where things live
 
 | Path | Purpose |
@@ -57,6 +68,7 @@ Run the tests with `python -m pytest` from `backend`, and `node --test web/tests
 | `backend/hoarding/measure.py` | Size, gap and lean from five taps on a photo |
 | `backend/hoarding/match.py` | Finds which registered board a photo shows |
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
+| `backend/hoarding/notice.py` | Draft PDF from a single visit or citizen check |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/wind.py` | Forecast, alerts and practice storms |
 | `backend/hoarding/streets.py` | Real surroundings of a board |

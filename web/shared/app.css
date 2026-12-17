@@ -63,7 +63,7 @@ a.card,button.card{display:block;width:100%;text-align:left;text-decoration:none
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0;border-radius:var(--round)}
 .field{display:flex;flex-direction:column;gap:6px;border:0;margin:0;padding:0} .field>label:not(.choice),.field>legend,.label{font-weight:600;padding:0}
 .hint{font-size:15px;color:var(--soft);line-height:1.4}
-input[type=text],input[type=search],input[type=tel],input[type=number],select,textarea{width:100%;min-height:52px;padding:10px 14px;border:2px solid var(--soft);border-radius:var(--round);background:var(--card)}
+input[type=text],input[type=search],input[type=tel],input[type=number],input[type=date],select,textarea{width:100%;min-height:52px;padding:10px 14px;border:2px solid var(--soft);border-radius:var(--round);background:var(--card)}
 textarea{min-height:104px;resize:vertical}
 .unit{position:relative} .unit input{padding-right:52px} .unit span{position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none}
 .error{color:var(--breaks_rule);font-weight:600;display:flex;gap:8px;align-items:flex-start} .error:empty{display:none}

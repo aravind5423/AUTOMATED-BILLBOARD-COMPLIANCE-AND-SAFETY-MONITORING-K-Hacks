@@ -3,7 +3,6 @@ import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, pho
   stateIcon, stateTag, toast, when } from '/shared/app.js';
 import * as wind from './wind.js';
 
-const NOTICE_DAYS = 7; // rule 329, same as the server
 const EVERY = 30000;
 const DAY = 86400000;
 // Riskiest first. Only the first three need an officer.
@@ -34,9 +33,11 @@ try { look = { ...look, ...JSON.parse(sessionStorage.getItem('look')) }; } catch
 
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-const dueAt = (b) => +new Date(b.notice_at) + NOTICE_DAYS * DAY;
-const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
-const daysLeft = (b) => Math.round((midnight(dueAt(b)) - midnight(Date.now())) / DAY); // whole calendar days
+// The API supplies calendar dates. Use the same day in Chennai even on a laptop set to another zone.
+const chennaiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+const noticeDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+const noticeDay = (iso) => noticeDate.format(new Date(iso));
+const daysLeft = (b) => (Date.parse(b.notice_due) - Date.parse(chennaiDate.format(new Date()))) / DAY;
 const hasNotice = (b) => Boolean(b.notice_at) && b.state !== 'removed';
 const gust = (b) => air?.risks[b.id];
 const atRisk = (b) => gust(b)?.level === 'at_risk';
@@ -113,7 +114,7 @@ function route() {
 
 /* Reading from the server */
 
-const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.photo, b.job?.id, b.job?.reasons, b.last]);
+const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last]);
 
 async function refresh() {
   const mine = ++newest;
@@ -169,6 +170,8 @@ const waits = (b) => (hasNotice(b) ? `Notice sent, ${left(b).toLowerCase()}` : b
 const whyCell = (b) => html`${reason(b)}${atRisk(b) && stateNeeds(b) && html`<span class="sub">${why(b)}</span>`}${waits(b) && html`<span class="sub">${waits(b)}</span>`}`;
 const ago = (iso) => { const t = when(iso); return t === 'Just now' ? 'just now' : /ago$/.test(t) ? t : `on ${t}`; };
 const left = (b) => {
+  if (!b.notice_received_on) return 'Awaiting delivery';
+  if (!b.notice_due) return 'No deadline set';
   const n = daysLeft(b);
   return n > 0 ? `${many(n, 'day')} left` : n === 0 ? 'Due today' : `${many(-n, 'day')} overdue`;
 };
@@ -185,9 +188,10 @@ const stateCell = (b) => (here.page !== 'today' ? stateTag(b.state)
 const reason = (b) => (atRisk(b) ? windWhy(b) : why(b));
 
 const dueCell = (b) => {
+  if (!b.notice_due) return html`${left(b)}<span class="sub tuck">Sent ${noticeDay(b.notice_at)}</span>`;
   const n = daysLeft(b);
-  const marks = Array.from({ length: NOTICE_DAYS }, (_, i) => html`<i class="${i < n ? 'left' : ''}"></i>`);
-  return html`<div class="days${n < 0 ? ' late' : ''}">${left(b)}<span aria-hidden="true">${marks}</span></div><span class="sub tuck">Sent ${day(b.notice_at)}</span>`;
+  const marks = Array.from({ length: b.notice_days }, (_, i) => html`<i class="${i < n ? 'left' : ''}"></i>`);
+  return html`<div class="days${n < 0 ? ' late' : ''}">${left(b)}<span aria-hidden="true">${marks}</span></div><span class="sub tuck">Due ${noticeDay(b.notice_due)}</span>`;
 };
 
 const COLUMNS = {
@@ -202,7 +206,7 @@ const COLUMNS = {
   news: { name: 'Last news', cell: news },
   job: { name: 'What to look at', cell: (b) => html`${b.job.reasons.map((r, i) => html`${i ? ', ' : ''}${i ? r.charAt(0).toLowerCase() + r.slice(1) : r}`)}<span class="sub tuck">Asked ${ago(b.job.at)}</span>` },
   asked: { name: 'Asked', cell: (b) => html`<span class="num">${when(b.job.at)}</span>` },
-  sent: { name: 'Notice sent', cell: (b) => html`<span class="num">${day(b.notice_at)}</span>` },
+  sent: { name: 'Notice sent', cell: (b) => html`<span class="num">${noticeDay(b.notice_at)}</span>` },
   due: { name: 'Time to reply', cell: dueCell },
 };
 
@@ -236,7 +240,7 @@ const views = {
     const asked = rows.filter((b) => b.job && !hasNotice(b)).length;
     const ready = rows.length - noticed - asked;
     const parts = [ready && `${ready} ready for a decision`, asked && `${asked} waiting for a technician`,
-      noticed && `${noticed} waiting for an owner to reply`].filter(Boolean);
+      noticed && `${noticed} with an open notice`].filter(Boolean);
     const counts = GROUPS.map((s) => [s, rows.filter((b) => inGroup(b, s)).length]).filter(([s, n]) => n || s === look.only);
     const shown = look.only ? rows.filter((b) => inGroup(b, look.only)) : rows;
     return {
@@ -283,13 +287,14 @@ const views = {
     };
   },
   notices() {
-    const rows = boards.filter(hasNotice).sort((a, b) => dueAt(a) - dueAt(b));
-    const late = rows.filter((b) => daysLeft(b) < 0).length;
+    const rows = boards.filter(hasNotice).sort((a, b) => natural(a.notice_due ?? 'z', b.notice_due ?? 'z') || natural(a.notice_at, b.notice_at));
+    const late = rows.filter((b) => b.notice_due && daysLeft(b) < 0).length;
+    const waiting = rows.filter((b) => !b.notice_received_on).length;
     return {
-      title: rows.length ? `${many(rows.length, 'notice')} waiting for a reply` : 'No notices waiting',
-      sub: rows.length ? `Owners have ${NOTICE_DAYS} days to reply. ${late ? `${late} ${late === 1 ? 'is' : 'are'} overdue.` : 'None are overdue.'}` : '',
+      title: rows.length ? many(rows.length, 'open notice') : 'No notices waiting',
+      sub: rows.length ? `${waiting} awaiting delivery. ${late} overdue. Reply periods start on receipt.` : '',
       body: rows.length ? table(rows, ['id', 'street', 'state', 'company', 'sent', 'due'])
-        : empty('notice', 'No notice is running', 'When you record a notice as sent, the days left to reply show here.'),
+        : empty('notice', 'No notice is running', 'Record a sent notice on a board, then add the delivery date here.'),
     };
   },
 };
@@ -627,8 +632,14 @@ const ACTIONS = {
   notice_sent: {
     button: 'Record a notice as sent', go: 'Record notice as sent', doing: 'Recording',
     says: (b) => [`This only records that ${b.licensee ?? 'the owner'} was sent a notice. It does not send one, so send it first.`,
-      `They then have ${NOTICE_DAYS} days to reply, until ${day(Date.now() + NOTICE_DAYS * DAY)}.`],
-    done: (b) => `Notice recorded for ${b.id}. Reply due by ${day(b.notice_due)}.`,
+      'Record the delivery date once you have proof of receipt.'],
+    done: (b) => `Notice recorded for ${b.id}. Waiting for delivery.`,
+  },
+  notice_received: {
+    button: 'Record delivery', go: 'Record delivery', doing: 'Saving',
+    says: (b) => [`Use the date on the proof of delivery for ${b.id}. The notice was sent on ${noticeDay(b.notice_at)}.`,
+      b.notice_days && `The licensee has ${b.notice_days} days from receipt to reply.`],
+    done: (b) => b.notice_due ? `Reply due by ${noticeDay(b.notice_due)}.` : 'Delivery recorded.',
   },
   send_technician: {
     button: 'Send a technician', go: 'Send a technician', doing: 'Sending', note: 'What should they look at?',
@@ -651,6 +662,9 @@ const ACTIONS = {
 /** The one thing to do next, then the real alternatives. */
 function choices(b) {
   const open = stateNeeds(b);
+  if (hasNotice(b) && !b.notice_received_on) {
+    return { main: 'notice_received', others: [!b.job && 'send_technician', open && 'removed', 'no_action'] };
+  }
   if (atRisk(b) && !practising() && !b.job && !open) return { main: 'send_technician', others: [] }; // before the wind arrives
   if (b.state === 'removed' || b.state === 'closed') return { others: ['send_technician'] };
   if (b.job) return { others: [open && !b.notice_at && b.state !== 'needs_technician' && 'notice_sent', b.notice_at && 'removed', 'no_action'] };
@@ -665,32 +679,62 @@ function acts(b) {
   const rest = others.filter(Boolean);
   const look_ = (a) => (a === 'no_action' ? 'btn plain' : 'btn small');
   return html`${b.job && html`<div class="wait-for">${raw(icon('clock', 20))}<p><span class="strong">Waiting for a technician.</span> Asked ${ago(b.job.at)}.<span class="soft small" style="display:block">${b.job.reasons.join('. ')}</span></p></div>`}
-    ${!b.job && hasNotice(b) && html`<div class="wait-for">${raw(icon('notice', 20))}<p><span class="strong">Notice sent ${ago(b.notice_at)}.</span> ${
-      daysLeft(b) < 0 ? html`<span class="more">Reply is ${left(b)}.</span>` : `Reply due by ${day(b.notice_due)}.`}</p></div>`}
-    ${main && html`<button class="btn main" type="button" data-act="${main}" data-key="act ${main}">${ACTIONS[main].button}</button>`}
+    ${hasNotice(b) && html`<div class="wait-for">${raw(icon('notice', 20))}<p><span class="strong">${b.notice_received_on
+      ? `Received on ${noticeDay(b.notice_received_on)}.` : `Notice sent on ${noticeDay(b.notice_at)}.`}</span>
+      ${!b.notice_due ? `${left(b)}.` : daysLeft(b) < 0 ? html`<span class="more">Reply is ${left(b)}.</span>` : `Reply due by ${noticeDay(b.notice_due)}.`}</p></div>`}
+    ${b.can_draft_notice && html`<button class="btn main" type="button" data-draft="${b.id}" data-key="draft">${raw(icon('notice', 20))}Download draft notice (PDF)</button>
+      <p class="error" data-draft-error role="alert"></p>`}
+    ${main && html`<button class="btn ${b.can_draft_notice ? 'small' : 'main'}" type="button" data-act="${main}" data-key="act ${main}">${ACTIONS[main].button}</button>`}
     ${rest.length > 0 && html`<div class="row">${rest.map((a) => html`<button class="${look_(a)}" type="button" data-act="${a}" data-key="act ${a}">${ACTIONS[a].button}</button>`)}</div>`}`;
+}
+
+async function downloadDraft(button) {
+  const id = button.dataset.draft;
+  const error = $('[data-draft-error]', el.panel);
+  error.textContent = '';
+  await busy(button, 'Preparing draft', async () => {
+    try {
+      const response = await fetch(`/api/boards/${encodeURIComponent(id)}/notice.pdf`);
+      if (!response.ok || response.headers.get('content-type') !== 'application/pdf') {
+        error.textContent = (await response.json().catch(() => null))?.detail ?? 'Could not prepare this draft. Refresh the board and try again.';
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = `draft-${id.replaceAll(' ', '-')}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch {
+      error.textContent = 'Could not download the draft. Check your connection and try again.';
+    }
+  });
 }
 
 function ask(action) {
   const b = full.get(here.id);
   const a = ACTIONS[action];
-  el.ask.innerHTML = html`<form novalidate>
+  const delivery = action === 'notice_received';
+  el.ask.innerHTML = html`<form>
     <h2 id="ask-title">${a.go === a.button ? a.button : 'Record a notice as sent'}</h2>
     <div class="stack" style="--gap:8px">${a.says(b).filter(Boolean).map((line) => html`<p>${line}</p>`)}</div>
+    ${delivery && html`<div class="field"><label for="received">Date received</label>
+      <input id="received" type="date" required min="${chennaiDate.format(new Date(b.notice_at))}" max="${chennaiDate.format(new Date())}"></div>`}
     <div class="field"><label for="note">${a.note ?? 'Note'} <span class="soft" style="font-weight:400">(optional)</span></label>
       ${b.reports.length > 0 && html`<p class="hint" id="note-hint">Only staff can read this. People who reported the board see the decision, not your note.</p>`}
       <textarea id="note" maxlength="1000"${raw(b.reports.length ? ' aria-describedby="note-hint"' : '')}></textarea></div>
     <p class="error" role="alert"></p>
     <div class="row"><button class="btn main" type="submit">${a.go}</button><button class="btn plain" type="button" data-close>Cancel</button></div></form>`;
   el.ask.showModal();
-  $('#note').focus();
+  $(delivery ? '#received' : '#note').focus();
   $('form', el.ask).addEventListener('submit', async (event) => {
     event.preventDefault();
     const wrong = $('.error', el.ask);
     wrong.textContent = '';
     await busy($('[type=submit]', el.ask), a.doing, async () => {
       try {
-        const after = await api(`/boards/${encodeURIComponent(b.id)}/decisions`, { body: { action, note: $('#note').value.trim() } });
+        const body = { action, note: $('#note').value.trim() };
+        if (delivery) body.received_on = $('#received').value;
+        const after = await api(`/boards/${encodeURIComponent(b.id)}/decisions`, { body });
         full.set(b.id, after);
         el.ask.close();
         toast(a.done(after));
@@ -718,6 +762,7 @@ document.addEventListener('click', (event) => {
   const hit = (name) => event.target.closest(`[data-${name}]`);
   let on;
   if ((on = hit('act'))) ask(on.dataset.act);
+  else if ((on = hit('draft'))) downloadDraft(on);
   else if ((on = hit('photo'))) enlarge(on.dataset.photo);
   else if ((on = hit('close'))) on.closest('dialog').close();
   else if ((on = hit('only'))) { look.only = on.dataset.only; keep(); }
