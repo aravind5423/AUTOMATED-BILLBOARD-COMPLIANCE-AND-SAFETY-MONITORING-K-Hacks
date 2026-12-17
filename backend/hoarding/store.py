@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS tree_reviews (
   board_id TEXT PRIMARY KEY, visit_id INTEGER NOT NULL, status TEXT NOT NULL, job_id INTEGER,
   opened_at TEXT NOT NULL, resolved_at TEXT
 );
+CREATE TABLE IF NOT EXISTS green_notes (
+  board_id TEXT PRIMARY KEY, since TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL
+);
 """
 JSON_COLUMNS = {"certificate", "request", "result", "reasons", "data"}
 # Letters and digits that are hard to mix up when read aloud.
@@ -321,6 +324,16 @@ class Store:
     def resolve_tree_review(self, board_id: str) -> None:
         with self.transaction():
             self._db.execute("UPDATE tree_reviews SET resolved_at=? WHERE board_id=?", (now(), board_id))
+
+    # What an officer found out about greenery that satellites saw disappear.
+    def green_note(self, board_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT since, note, at FROM green_notes WHERE board_id = ?", board_id)), None)
+
+    def explain_green(self, board_id: str, since: str, note: str) -> None:
+        with self.transaction():
+            self._db.execute("INSERT INTO green_notes (board_id, since, note, at) VALUES (?, ?, ?, ?) "
+                             "ON CONFLICT(board_id) DO UPDATE SET since=excluded.since, note=excluded.note, at=excluded.at",
+                             (board_id, since, note, now()))
 
     # Wind alerts
     def open_alert(self, board_id: str) -> dict | None:

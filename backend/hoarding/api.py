@@ -24,6 +24,7 @@ from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
 from .outline import Finder
 from .photos import MAX_BYTES, Photo, Photos
+from .satellite import Sky
 from .store import Store
 from .streets import NoStreet, Streets
 from .tiles import Tiles
@@ -60,6 +61,10 @@ class DecisionRequest(BaseModel):
     confirmed: StrictBool = False
 
 
+class ReasonRequest(BaseModel):
+    note: str = Field(min_length=3, max_length=500, pattern=r"\S")
+
+
 class OutlineRequest(BaseModel):
     # Where someone swiped across the board, in photo pixels. Without one we look near the middle.
     box: tuple[float, float, float, float] | None = None
@@ -92,12 +97,15 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
     recent: dict[str, deque] = defaultdict(deque)
     finder = Finder(data / "models", photos)
     watch, streets_near, tiles = Watch(store), Streets(data / "streets"), Tiles(data / "tiles")
+    sky = Sky(store, data / "greenery")
 
     @asynccontextmanager
     async def running(_: FastAPI):
         watch.start()  # checks the forecast by itself for as long as the server runs
         finder.start()  # fetches the model the first time, in the background
+        sky.start()  # looks at each board from space about once a month
         yield
+        sky.stop()
         watch.stop()
 
     def check_visible(request: Request):
@@ -106,7 +114,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
 
     app = FastAPI(title="Chennai billboards", lifespan=running,
                   dependencies=[Depends(check_visible)] if demo else [])
-    app.state.store, app.state.watch, app.state.finder = store, watch, finder
+    app.state.store, app.state.watch, app.state.finder, app.state.sky = store, watch, finder, sky
 
     @app.exception_handler(RequestValidationError)
     async def explain(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -253,7 +261,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
         reviews = store.tree_reviews()
         return [b | inspect.notice_info(b) | {
-            "tree_review": reviews.get(b["id"]),
+            "tree_review": reviews.get(b["id"]), "green_hint": sky.open_hint(b),
             "reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
             "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"]),
         } for b in store.boards()]
@@ -298,6 +306,24 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         return inspect.details(store, board_id)
+
+    @app.get("/api/boards/{board_id}/greenery")
+    def greenery(board_id: str) -> dict:
+        """What satellites show around the board. A hint, never a finding."""
+        found = store.board(board_id)
+        if found is None:
+            raise HTTPException(404, "Board not found")
+        return sky.for_page(found)
+
+    @app.post("/api/boards/{board_id}/greenery/reason")
+    def greenery_reason(board_id: str, r: ReasonRequest) -> dict:
+        found = store.board(board_id)
+        seen = found and sky.about(found)
+        if not seen or not seen["loss"]:
+            raise HTTPException(409, "No missing greenery is on record for this board")
+        store.explain_green(board_id, seen["loss"]["after"], r.note.strip())
+        store.add_log(board_id, "Officer", f"Missing greenery explained: {r.note.strip()}")
+        return sky.for_page(found)
 
     # Requests for a new board. Anyone with the code can follow one.
     def plainly(work, what: str = "That request was"):
