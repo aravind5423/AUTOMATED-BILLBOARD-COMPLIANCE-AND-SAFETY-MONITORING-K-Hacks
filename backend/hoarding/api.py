@@ -22,6 +22,7 @@ from . import advice, compare, fees, inspect, notice, permits, physics, rules, s
 from .chennai import locate
 from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
+from .outline import Finder
 from .photos import MAX_BYTES, Photo, Photos
 from .store import Store
 from .streets import NoStreet, Streets
@@ -59,6 +60,11 @@ class DecisionRequest(BaseModel):
     confirmed: StrictBool = False
 
 
+class OutlineRequest(BaseModel):
+    # Where someone swiped across the board, in photo pixels. Without one we look near the middle.
+    box: tuple[float, float, float, float] | None = None
+
+
 class PracticeRequest(BaseModel):
     storm: str | None = Field(default=None, max_length=20)  # None ends the practice
 
@@ -84,11 +90,13 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
                          | {r["request"]["photo_id"] for b in store.boards() for r in store.reports(b["id"])}
                          | {v["data"]["photo_id"] for b in store.boards() for v in store.visits(b["id"])})
     recent: dict[str, deque] = defaultdict(deque)
+    finder = Finder(data / "models", photos)
     watch, streets_near, tiles = Watch(store), Streets(data / "streets"), Tiles(data / "tiles")
 
     @asynccontextmanager
     async def running(_: FastAPI):
         watch.start()  # checks the forecast by itself for as long as the server runs
+        finder.start()  # fetches the model the first time, in the background
         yield
         watch.stop()
 
@@ -98,7 +106,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
 
     app = FastAPI(title="Chennai billboards", lifespan=running,
                   dependencies=[Depends(check_visible)] if demo else [])
-    app.state.store, app.state.watch = store, watch
+    app.state.store, app.state.watch, app.state.finder = store, watch, finder
 
     @app.exception_handler(RequestValidationError)
     async def explain(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -137,6 +145,13 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         if path is None:
             raise HTTPException(404, "Photo not found")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/api/photos/{photo_id}/outline")
+    def outline(photo_id: str, r: OutlineRequest) -> dict:
+        """The four corners of the board in a photo. ready is false while there is no model to ask."""
+        if not finder.ready:
+            return {"ready": False, "points": None}
+        return {"ready": True, "points": or_404(lambda: finder.find(photo_id, r.box), "Photo")}
 
     @app.post("/api/measure")
     def measure_only(r: MeasureRequest) -> Measurement:

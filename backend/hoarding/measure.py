@@ -98,7 +98,8 @@ def _dot(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def measure(r: MeasureRequest, tap_px: float | None = None, seed: int = 0) -> Measurement:
-    """tap_px is how far off a tap usually is. Default: 0.1% of the photo's longer side."""
+    """tap_px is how far off a point usually is. Default: 0.1% of the photo's longer side, for taps and
+    for corners found by outline.py. On our drawn test photo the found ones were off by about that."""
     rng = np.random.default_rng(seed)  # fixed seed: the same photo gives the same answer
     longer = max(r.image_width, r.image_height)
     tap = tap_px if tap_px is not None else longer * 0.001
