@@ -11,13 +11,14 @@ import { effects } from './effects.js';
 import { buildCity } from './city.js';
 import { plant } from './greenery.js';
 import { life } from './life.js';
+import { labels as nameplates, placesOf } from './places.js';
 
 const REACH = 150; // metres shown around the board
 const INK = '#211a14', ORANGE = '#f76b2d', RED = '#cf1020';
-const GROUND = '#e9e5da', PAVEMENT = '#f7f5ee', GREEN = '#a9cf84', WATER = '#9fcfe8';
+const GROUND = '#efedeb', PAVEMENT = '#fbfafa', GREEN = '#aee184', WATER = '#63c8f2';
 // Bigger roads lie over smaller ones. [colour, height above ground]
-const ROADS = { motorway: ['#7a7773', 0.2], trunk: ['#7a7773', 0.2], primary: ['#7a7773', 0.2], secondary: ['#86827d', 0.18], tertiary: ['#938e88', 0.16] };
-const SMALL_ROAD = ['#a5a099', 0.14], PATH = ['#d9ccb2', 0.11], RAIL = ['#6b6460', 0.12];
+const ROADS = { motorway: ['#666c78', 0.2], trunk: ['#666c78', 0.2], primary: ['#666c78', 0.2], secondary: ['#707683', 0.18], tertiary: ['#7c828f', 0.16] };
+const SMALL_ROAD = ['#cfd1da', 0.14], PATH = ['#f4f1ec', 0.11], RAIL = ['#8b8d96', 0.12];
 const BRIDGE_M = 6.5; // clearance of one level of flyover, a common figure. Not mapped, so it is labelled as an estimate
 const PATHS = new Set(['footway', 'path', 'steps', 'pedestrian']);
 const still = matchMedia('(prefers-reduced-motion:reduce)');
@@ -26,8 +27,8 @@ const at = ([x, y], h = 0) => new T.Vector3(x, h, -y);
 const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
 
 /** Cut a material off at the edge of the area shown. grain gives ground a worn, uneven look. */
-function clipped(material, reach = REACH + 8, grain = 0, grass = 0) {
-  material.customProgramCacheKey = () => `clipped ${reach} ${grain} ${grass}`;
+function clipped(material, reach = REACH + 8, grain = 0) {
+  material.customProgramCacheKey = () => `clipped ${reach} ${grain}`;
   material.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSpot;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot=(modelMatrix*vec4(position,1.)).xz;');
@@ -38,8 +39,7 @@ function clipped(material, reach = REACH + 8, grain = 0, grass = 0) {
         float bit(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
         float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(bit(i),bit(i+vec2(1,0)),f.x),mix(bit(i+vec2(0,1)),bit(i+vec2(1,1)),f.x),f.y);}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb*=1.+${grain.toFixed(3)}*(soft(vSpot*.09)+.6*soft(vSpot*.5)+.35*soft(vSpot*2.6)*(1.-smoothstep(.2,1.2,fwidth(vSpot.x)+fwidth(vSpot.y)))-.95);
-        ${grass ? `float turf=smoothstep(.52,.74,soft(vSpot*.06+7.)*.7+soft(vSpot*.33)*.3);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.66,.30)*(.85+.3*soft(vSpot*1.4)),turf*${grass.toFixed(2)});` : ''}`);
+        diffuseColor.rgb*=1.+${grain.toFixed(3)}*(soft(vSpot*.09)+.6*soft(vSpot*.5)+.35*soft(vSpot*2.6)*(1.-smoothstep(.2,1.2,fwidth(vSpot.x)+fwidth(vSpot.y)))-.95);`);
     }
   };
   return material;
@@ -118,8 +118,8 @@ export function createScene(host, { street, board, onPick }) {
 
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(38, 1, 1, 1600);
-  scene.add(new T.HemisphereLight('#f4f8ff', '#efe7da', 2.5));
-  const sun = new T.DirectionalLight('#fff3dc', 1.05);
+  scene.add(new T.HemisphereLight('#fbfaff', '#efe8ea', 2.55));
+  const sun = new T.DirectionalLight('#fff4ea', 0.95);
   sun.position.set(-130, 210, 90);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
@@ -130,14 +130,14 @@ export function createScene(host, { street, board, onPick }) {
   const paint = (colour, extra = {}) => new T.MeshLambertMaterial({ color: colour, side: T.DoubleSide, ...extra });
 
   /* ---------- Ground, parks and water ---------- */
-  const slab = new T.Mesh(new T.CylinderGeometry(REACH + 8, REACH + 5, 7, 128).translate(0, -3.5, 0), [paint('#d9c9aa'), clipped(paint(GROUND), undefined, 0.09, 0.62), paint('#cdbb98')]);
+  const slab = new T.Mesh(new T.CylinderGeometry(REACH + 8, REACH + 5, 7, 128).translate(0, -3.5, 0), [paint('#d9d4ce'), paint(GROUND), paint('#c9c4be')]);
   slab.receiveShadow = true;
   scene.add(slab);
   for (const a of street.areas) {
     const ring = a.p[0][0] === a.p.at(-1)[0] && a.p[0][1] === a.p.at(-1)[1];
     if (a.k !== 'stream' && !ring) continue;
     const g = a.k === 'stream' ? strip(a.p, 5, 0.06) : flat(a.p.slice(0, -1), a.k === 'water' ? 0.07 : 0.05);
-    const m = new T.Mesh(g, clipped(paint(a.k === 'green' ? GREEN : WATER), undefined, a.k === 'green' ? 0.22 : 0.06));
+    const m = new T.Mesh(g, clipped(paint(a.k === 'green' ? GREEN : WATER), undefined, a.k === 'green' ? 0.05 : 0.03));
     m.receiveShadow = true;
     scene.add(m);
   }
@@ -205,7 +205,7 @@ export function createScene(host, { street, board, onPick }) {
     const [startsLow, endsLow] = [touches(r.p[0], r), touches(r.p.at(-1), r)];
     const ramp = Math.min(70, L / 2.2);
     const rise = (d) => top * Math.min(startsLow ? smooth(d / ramp) : 1, endsLow ? smooth((L - d) / ramp) : 1) + 0.25;
-    const tone = r.being_built ? '#c9c5be' : r.kind === 'rail' ? '#b3aea6' : '#8f8c88';
+    const tone = r.being_built ? '#d3d3d8' : r.kind === 'rail' ? '#b9bbc4' : '#858b98';
     const deck = new T.Mesh(strip(line, r.width, (d) => rise(d) + 0.02), clipped(paint(tone)));
     deck.castShadow = deck.receiveShadow = true;
     scene.add(deck);
@@ -226,24 +226,24 @@ export function createScene(host, { street, board, onPick }) {
         sincePier = 0;
       }
     }
-    const wall = new T.Mesh(T.mergeGeometries(sides), clipped(paint('#e6e2da')));
+    const wall = new T.Mesh(T.mergeGeometries(sides), clipped(paint('#ebe9ea')));
     wall.castShadow = true;
     scene.add(wall);
-    if (piers.length) { const m = new T.Mesh(T.mergeGeometries(piers), paint('#d8d3ca')); m.castShadow = true; scene.add(m); }
+    if (piers.length) { const m = new T.Mesh(T.mergeGeometries(piers), paint('#dddbdd')); m.castShadow = true; scene.add(m); }
     decks.push({ mesh: deck, road: r, top });
     deck.userData.pick = () => ({ type: 'bridge', name: r.name ? plain(r.name) : (r.kind === 'rail' ? 'Raised rail line' : 'Flyover'), width: r.width, height: top, built: !r.being_built });
   }
 
-  /* ---------- Buildings: their real shape and height, with invented fronts and roofs ---------- */
+  /* ---------- Buildings: their real shape and height, in a soft, pale style ---------- */
   const shown = street.buildings.filter((b) => b.p.some(([x, y]) => Math.hypot(x, y) < REACH));
-  const built = shown.length ? buildCity(shown, street.roads) : null;
+  const built = shown.length ? buildCity(shown) : null;
   const city = built?.mesh ?? null, owner = built?.owner;
-  if (built) scene.add(built.mesh, built.outline, built.extras);
+  if (built) scene.add(built.mesh);
   const chosen = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ color: '#ffd9a8', emissive: '#6b3a12', emissiveIntensity: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   chosen.visible = false;
   scene.add(chosen);
 
-  /* ---------- Mapped trees and bus stops, and invented greenery and lamps ---------- */
+  /* ---------- Mapped trees and bus stops, and a few invented ones ---------- */
   const plants = plant(life(street, REACH), street.trees);
   scene.add(plants.group, plants.known);
   for (const [x, y] of street.stops) {
@@ -275,7 +275,7 @@ export function createScene(host, { street, board, onPick }) {
     }
   }
   for (const [name, run] of bestRun) {
-    const { texture, ratio } = text(plain(name), { colour: run.r.width >= 8 ? '#ffffff' : '#4d463f' });
+    const { texture, ratio } = text(plain(name), { colour: run.r.kind.replace('_link', '') in ROADS ? '#ffffff' : '#5d6472' });
     const tall = Math.min(run.r.width * 0.55, 5.2, run.L * 0.9 / ratio);
     if (tall < 1.7) continue;
     const m = new T.Mesh(new T.PlaneGeometry(tall * ratio, tall).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
@@ -643,8 +643,14 @@ export function createScene(host, { street, board, onPick }) {
     const bearing = controls.getAzimuthalAngle();
     for (const n of names.children) n.rotation.y = n.userData.way + (Math.cos(n.userData.way - bearing) < 0 ? Math.PI : 0);
     renderer.render(scene, camera);
+    if (!signs.layer.hidden) {
+      // Leave room for the board and its own labels.
+      const mid = onScreen(high.set(0, size.gap + size.height / 2, 0)), r = mid && Math.max(60, 0.75 * size.width / (2 * camera.position.distanceTo(high) * Math.tan(camera.fov * Math.PI / 360)) * host.clientHeight);
+      signs.place((p) => onScreen(high.set(p.x, p.up, -p.y)), mid ? [[mid[0] - r, mid[1] - r, mid[0] + r, mid[1] + r]] : []);
+    }
   }
   const layers = { sizes: true, wind: true, speeds: false };
+  const signs = nameplates(host, placesOf(street, REACH)), high = new T.Vector3();
   fit();
 
   return {
@@ -662,10 +668,10 @@ export function createScene(host, { street, board, onPick }) {
       if (layer === 'wind') { layers.wind = on; wind.visible = on && Boolean(flow); }
       if (layer === 'speeds') { layers.speeds = on; heat.visible = on && Boolean(flow); }
       if (layer === 'fall') { zone.visible = on; zoneEdge.visible = on; }
-      if (layer === 'names') names.visible = on;
+      if (layer === 'names') { names.visible = on; signs.layer.hidden = !on; }
       if (layer === 'detail') {
         plants.group.visible = on;
-        if (built) { built.extras.visible = on; built.uniforms.detail.value = on ? 1 : 0; }
+        if (built) built.uniforms.detail.value = on ? 1 : 0;
         renderer.shadowMap.needsUpdate = true;
       }
       if (layer === 'sizes') layers.sizes = on;

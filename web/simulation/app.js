@@ -14,7 +14,7 @@ const MOST = 220; // km/h, the end of every wind scale
 const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 const compass = (d) => POINTS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 const VIEWS = [['overview', 'Overview'], ['top', 'From above'], ['street', 'From the road'], ['close', 'Close up'], ['side', 'Side on']];
-const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', false], ['sizes', 'Board sizes', true], ['fall', 'Where it could land', true], ['names', 'Street names', true], ['detail', 'Building and tree detail', true]];
+const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', false], ['sizes', 'Board sizes', true], ['fall', 'Where it could land', true], ['names', 'Street and place names', true], ['detail', 'Windows and extra trees', true]];
 
 /** Street names without the extra parts maps add. Same as in scene.js, which loads later. */
 const plain = (name) => name.replace(/\s*\(.*\)/, '').replace(/\s*-\s*/g, ' ');
@@ -215,7 +215,7 @@ function drawSide(list) {
         <li>Flyover heights are estimates. A technician can record supports and bearing on a visit. Otherwise the model uses board width and nearby roads.</li>
         <li>Frame type changes the mass distribution and where the posts can hit. It does not establish the strength of the base.</li>
         <li>Cars and buses follow synthetic routes. The replay stops traffic at first contact. </li>
-        <li>Wall colours, windows, shop signs, roof tanks, street lamps and most trees are made up so the street looks alive. They never change the wind or the fall. Turn them off under What to show.</li></ul>
+        <li>Wall colours, windows and most trees are made up so the street looks alive. They never change the wind or the fall. Turn them off under What to show.</li></ul>
       <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
     <section class="run">
       <div class="outcome" hidden data-outcome><div class="small" role="status" data-result></div>

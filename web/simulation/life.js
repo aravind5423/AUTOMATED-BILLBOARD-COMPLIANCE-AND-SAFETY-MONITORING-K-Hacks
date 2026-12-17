@@ -1,4 +1,4 @@
-// Where invented trees, bushes and street lamps go. Pure numbers, no drawing.
+// Where invented trees go. Pure numbers, no drawing.
 //
 // None of this is mapped. It makes a street easier to recognise and never touches the wind or the
 // fall. It keeps off roads, buildings and bridges, and away from the board so nothing hides it.
@@ -31,7 +31,7 @@ export const within = (x, y, ring) => {
   return inside;
 };
 
-/** @returns {{trees: object[], bushes: object[], lamps: object[]}} each with x, y, size from 0 to 1 and, for trees, palm */
+/** @returns {object[]} trees with x, y and size from 0 to 1 */
 export function life(street, reach = 150) {
   const [fx, fy] = heading(street.facing);
   const boxes = street.buildings.map((b) => {
@@ -53,41 +53,33 @@ export function life(street, reach = 150) {
     return !street.stops.some(([a, b]) => Math.hypot(a - x, b - y) < 5);
   }
   const spaced = (x, y, gap) => !taken.some(([a, b, g]) => Math.hypot(a - x, b - y) < Math.max(gap, g));
-  const trees = [], bushes = [], lamps = [];
-  const tree = (x, y, palms, k) => {
-    const palm = chance(x, y, k) < palms, size = chance(y, x, k);
-    if (!free(x, y, palm ? 1.4 : 2.4) || !spaced(x, y, palm ? 4 : 5.5)) return;
-    taken.push([x, y, palm ? 4 : 5.5]);
-    trees.push({ x, y, size, palm });
+  const trees = [];
+  const tree = (x, y, gap, k) => {
+    if (!free(x, y, 2) || !spaced(x, y, gap)) return;
+    taken.push([x, y, gap]);
+    trees.push({ x, y, size: chance(y, x, k) });
   };
 
-  // Lamps first, then trees between them, along both sides of the wider roads.
+  // Parks fill up in loose groups, so some grass stays open.
+  const parks = street.areas.filter((a) => a.k === 'green' && a.p.length > 3);
+  for (let gx = -reach; gx < reach; gx += 4.6) for (let gy = -reach; gy < reach; gy += 4.6) {
+    const x = gx + chance(gx, gy, 1) * 4, y = gy + chance(gx, gy, 2) * 4, pick = chance(gx, gy, 3);
+    const group = 0.5 + 0.5 * Math.sin(x * 0.11 + 1) * Math.cos(y * 0.13 - x * 0.05);
+    if (parks.some((a) => within(x, y, a.p))) { if (pick < 0.12 + 0.6 * group) tree(x, y, 3.4, 5); }
+    else if (pick < 0.05) tree(x, y, 6, 6); // a few in yards
+  }
+  // Now and then one beside a wider road.
   for (const [n, r] of roads.entries()) {
     if (r.bridge || r.width < 6 || r.kind === 'rail' || PATHS.has(r.kind)) continue;
     let walked = 0;
     for (let i = 1; i < r.p.length; i++) {
       const [a, b] = [r.p[i - 1], r.p[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), [ux, uy] = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      for (let d = (9 - walked % 9) % 9; d < L; d += 9) {
-        const step = Math.round((walked + d) / 9);
-        for (const side of [1, -1]) {
-          const off = side * (r.width / 2 + 1.6), [x, y] = [a[0] + ux * d - uy * off, a[1] + uy * d + ux * off];
-          if (step % 4 === 0 && r.width >= 7) {
-            if (free(x, y, 0.5) && spaced(x, y, 3)) { taken.push([x, y, 3]); lamps.push({ x, y, way: Math.atan2(-side * ux, -side * -uy) }); }
-          } else if (chance(n, step, side) < 0.62) tree(x - uy * side * 0.8, y + ux * side * 0.8, 0.22, n);
-        }
+      for (let d = (10 - walked % 10) % 10; d < L; d += 10) for (const side of [1, -1]) {
+        const off = side * (r.width / 2 + 3);
+        if (chance(n, Math.round((walked + d) / 10), side) < 0.4) tree(a[0] + ux * d - uy * off, a[1] + uy * d + ux * off, 6, n);
       }
       walked += L;
     }
   }
-  // Parks: close planting with bushes between the trees. Elsewhere: a few trees in yards and open ground.
-  const parks = street.areas.filter((a) => a.k === 'green');
-  for (let gx = -reach; gx < reach; gx += 6.5) for (let gy = -reach; gy < reach; gy += 6.5) {
-    const x = gx + chance(gx, gy, 1) * 5, y = gy + chance(gx, gy, 2) * 5, pick = chance(gx, gy, 3);
-    if (parks.some((a) => within(x, y, a.p))) {
-      if (pick < 0.55) tree(x, y, 0.2, 5);
-      else if (pick < 0.95 && free(x, y, 1) && spaced(x, y, 2)) bushes.push({ x, y, size: chance(x, y, 9) });
-    } else if (pick < 0.16) tree(x, y, 0.34, 6);
-    else if (pick < 0.24 && free(x, y, 0.8) && spaced(x, y, 2)) bushes.push({ x, y, size: chance(x, y, 9) });
-  }
-  return { trees, bushes, lamps };
+  return trees;
 }
