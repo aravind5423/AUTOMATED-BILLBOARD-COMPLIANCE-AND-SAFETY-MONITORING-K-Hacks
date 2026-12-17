@@ -36,3 +36,11 @@ not draw were removed.
 
 The two sample requests have their own files in `streets/`. Buildings there take their satellite height
 from the neighbouring sample board's file where both show the same building.
+
+## greenery
+
+Checks of the 18 sample boards from real Sentinel 2 images, 2018 to 2026, read on 17 Dec 2026 from
+[Microsoft's Planetary Computer](https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a).
+Contains modified Copernicus Sentinel data 2018 to 2026. Free and open under the
+[Copernicus Sentinel terms](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice).
+One exception is worked out by hand: the end date for KOD 0057 comes from an extra image of 10 January 2023.
