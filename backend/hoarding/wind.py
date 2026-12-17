@@ -7,7 +7,7 @@ A practice storm uses the same comparison with made up wind, so staff can rehear
 """
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import httpx
 
@@ -36,6 +36,36 @@ STORMS = {
     "vardah": {"name": "Cyclone Vardah, 2016", "gust": 125, "about": "The gust recorded as it reached Chennai"},
     "severe": {"name": "Very severe cyclone", "gust": 160, "about": "Stronger than Vardah, close to design wind"},
 }
+
+
+PAST = "https://archive-api.open-meteo.com/v1/archive"
+PATIENCE_S = 6  # someone is waiting for the answer to their visit
+
+
+def strongest_gust(lat: float, lon: float, start: date, end: date, get=httpx.get) -> dict | None:
+    """The strongest gust between two days, or None when the weather record cannot be read.
+
+    The record runs a few days behind, so the last week comes from the forecast service.
+    """
+    days: dict[str, float] = {}
+    asks = [(PAST, {"start_date": start.isoformat(), "end_date": end.isoformat()})]
+    if end >= datetime.now(IST).date() - timedelta(days=7):
+        asks.append((FORECAST, {"past_days": 7, "forecast_days": 1}))
+    for url, when in asks:
+        try:
+            reply = get(url, timeout=PATIENCE_S, params=when | {
+                "latitude": lat, "longitude": lon, "daily": "wind_gusts_10m_max",
+                "wind_speed_unit": "kmh", "timezone": "Asia/Kolkata"})
+            reply.raise_for_status()
+            daily = reply.json()["daily"]
+            days |= {d: g for d, g in zip(daily["time"], daily["wind_gusts_10m_max"])
+                     if g is not None and start.isoformat() <= d <= end.isoformat()}
+        except (httpx.HTTPError, KeyError, ValueError):
+            continue
+    if not days:
+        return None
+    worst = max(days, key=days.get)
+    return {"kmh": round(days[worst]), "on": worst}
 
 
 def cell(lat: float, lon: float) -> tuple[float, float]:

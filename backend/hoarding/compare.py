@@ -11,6 +11,8 @@ class Reference(BaseModel):
     photo_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{16}$")
     # Fractions of the original photo, clockwise from top left.
     corners: list[tuple[FiniteFloat, FiniteFloat]] = Field(min_length=4, max_length=4)
+    # Who took it, when a technician started the record. Officers approve theirs without a name.
+    by: str | None = Field(default=None, max_length=80)
 
     @model_validator(mode="after")
     def valid_outline(self):

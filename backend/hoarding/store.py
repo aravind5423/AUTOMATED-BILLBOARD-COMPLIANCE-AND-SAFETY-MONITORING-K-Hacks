@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS tree_reviews (
   board_id TEXT PRIMARY KEY, visit_id INTEGER NOT NULL, status TEXT NOT NULL, job_id INTEGER,
   opened_at TEXT NOT NULL, resolved_at TEXT
 );
+CREATE TABLE IF NOT EXISTS tree_checks (  -- every photo compared with the first record of the trees
+  id INTEGER PRIMARY KEY, board_id TEXT NOT NULL, at TEXT NOT NULL, who TEXT NOT NULL, data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS green_notes (
   board_id TEXT PRIMARY KEY, since TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL
 );
@@ -212,6 +215,13 @@ class Store:
     def add_reference(self, board_id: str, data: dict) -> None:
         self._insert("site_references", board_id=board_id, at=now(), data=data)
 
+    def set_reference_trees(self, board_id: str, trees: list[dict]) -> None:
+        """The photo and the time stay as they were. Only the outlines of the trees change."""
+        known = self._rows("SELECT data FROM site_references WHERE board_id = ?", board_id)[0]["data"]
+        with self.transaction():
+            self._db.execute("UPDATE site_references SET data = ? WHERE board_id = ?",
+                             (json.dumps(known | {"trees": trees}), board_id))
+
     def add_removal_check(self, board_id: str, notice_at: str, data: dict) -> str:
         key = secrets.token_urlsafe(24)
         self._insert("removal_checks", id=key, board_id=board_id, notice_at=notice_at, at=now(), data=data)
@@ -237,7 +247,8 @@ class Store:
             self._db.execute("DELETE FROM removal_checks WHERE confirmed_at IS NULL "
                              "AND datetime(at) <= datetime('now', '-1 day')")
             return {r["data"]["photo_id"] for r in self._rows(
-                "SELECT data FROM site_references UNION ALL SELECT data FROM removal_checks")}
+                "SELECT data FROM site_references UNION ALL SELECT data FROM removal_checks "
+                "UNION ALL SELECT data FROM tree_checks")}
 
     # Checks and reports
     def add_check(self, board_id: str | None, request: dict, result: dict) -> str:
@@ -324,6 +335,16 @@ class Store:
     def resolve_tree_review(self, board_id: str) -> None:
         with self.transaction():
             self._db.execute("UPDATE tree_reviews SET resolved_at=? WHERE board_id=?", (now(), board_id))
+
+    def past_tree_review(self, board_id: str) -> dict | None:
+        """The last review, also when it is closed."""
+        return next(iter(self._rows("SELECT * FROM tree_reviews WHERE board_id = ?", board_id)), None)
+
+    def add_tree_check(self, board_id: str, who: str, data: dict, at: str | None = None) -> int:
+        return self._insert("tree_checks", board_id=board_id, at=at or now(), who=who, data=data)
+
+    def tree_checks(self, board_id: str) -> list[dict]:
+        return self._rows("SELECT * FROM tree_checks WHERE board_id = ? ORDER BY at DESC, id DESC", board_id)
 
     # What an officer found out about greenery that satellites saw disappear.
     def green_note(self, board_id: str) -> dict | None:

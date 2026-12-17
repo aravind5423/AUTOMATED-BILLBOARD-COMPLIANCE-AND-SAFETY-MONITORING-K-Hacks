@@ -61,7 +61,7 @@ class Pretend(Finder):
         self.shapes = shapes
 
     def pick(self, box=None):
-        known = None, (600, 800), 1.0, (600, 800)
+        known = None, (600, 800), 1.0, (600, 800), None
         return self._nearest_middle(known) if box is None else self._swiped(known, np.array(box, float))
 
     def _answers(self, known, points, meaning):

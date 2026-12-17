@@ -11,12 +11,12 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, FiniteFloat, StrictBool
 
 from . import advice, compare, fees, inspect, notice, permits, physics, rules, sample
 from .chennai import locate
@@ -28,7 +28,8 @@ from .satellite import Sky
 from .store import Store
 from .streets import NoStreet, Streets
 from .tiles import Tiles
-from .wind import Watch
+from .trees import MOST as MOST_TREES, Tree
+from .wind import Watch, strongest_gust
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS_PER_HOUR = 20
@@ -68,6 +69,24 @@ class ReasonRequest(BaseModel):
 class OutlineRequest(BaseModel):
     # Where someone swiped across the board, in photo pixels. Without one we look near the middle.
     box: tuple[float, float, float, float] | None = None
+
+
+class TreesRequest(BaseModel):
+    # The board in the same photo, as fractions of it, clockwise from top left.
+    corners: list[tuple[FiniteFloat, FiniteFloat]] | None = Field(default=None, min_length=4, max_length=4)
+
+
+class TapRequest(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+class LookRequest(BaseModel):
+    photo_id: str = Field(max_length=40)
+
+
+class MarkedTrees(BaseModel):
+    trees: list[Tree] = Field(max_length=MOST_TREES)
 
 
 class PracticeRequest(BaseModel):
@@ -114,7 +133,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
 
     app = FastAPI(title="Chennai billboards", lifespan=running,
                   dependencies=[Depends(check_visible)] if demo else [])
-    app.state.store, app.state.watch, app.state.finder, app.state.sky = store, watch, finder, sky
+    app.state.store, app.state.photos, app.state.watch, app.state.finder, app.state.sky = store, photos, watch, finder, sky
 
     @app.exception_handler(RequestValidationError)
     async def explain(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -161,6 +180,20 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
             return {"ready": False, "points": None}
         return {"ready": True, "points": or_404(lambda: finder.find(photo_id, r.box), "Photo")}
 
+    @app.post("/api/photos/{photo_id}/trees")
+    def photo_trees(photo_id: str, r: TreesRequest) -> dict:
+        """Every clear tree in a photo. ready is false while there is no model to ask."""
+        if not finder.ready:
+            return {"ready": False, "trees": []}
+        return {"ready": True, "trees": or_404(lambda: finder.trees(photo_id, r.corners), "Photo")}
+
+    @app.post("/api/photos/{photo_id}/tree")
+    def photo_tree(photo_id: str, r: TapRequest) -> dict:
+        """The one tree someone tapped, or none when nothing there has a clear outline."""
+        if not finder.ready:
+            return {"ready": False, "tree": None}
+        return {"ready": True, "tree": or_404(lambda: finder.tree_at(photo_id, r.x, r.y), "Photo")}
+
     @app.post("/api/measure")
     def measure_only(r: MeasureRequest) -> Measurement:
         try:
@@ -181,11 +214,14 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
 
     # Citizen
     @app.post("/api/checks")
-    def check(r: inspect.CheckRequest) -> CheckReply:
+    def check(r: inspect.CheckRequest, later: BackgroundTasks) -> CheckReply:
         try:
             check_id, result = inspect.check(store, photos, r)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+        if result.board_id and r.photo_id and photos.path(r.photo_id):
+            # The person does not wait for this, and it never changes their answer.
+            later.add_task(inspect.trees_from_the_public, store, photos, finder, result.board_id, r.photo_id)
         return CheckReply(check_id=check_id, **result.model_dump())
 
     @app.post("/api/reports")
@@ -235,9 +271,16 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
     @app.post("/api/jobs/{job_id}/visit")
     def visit(job_id: int, r: inspect.VisitRequest) -> dict:
         try:
-            return or_404(lambda: inspect.visit(store, photos, job_id, r), "This job was")
+            return or_404(lambda: inspect.visit(store, photos, job_id, r, finder, strongest_gust), "This job was")
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/jobs/{job_id}/trees")
+    def visit_trees(job_id: int, r: LookRequest) -> dict:
+        """Compare a visit photo with the first record before the visit is finished. Saves nothing."""
+        found = job(job_id)
+        reference = inspect.remember_trees(store, finder, found["board"]["id"])
+        return {"reference": reference, "result": inspect.look_at_trees(photos, reference, r.photo_id)}
 
     # The dashboard can temporarily take a board out of an isolated rehearsal.
     @app.get("/api/demo")
@@ -261,7 +304,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
         reviews = store.tree_reviews()
         return [b | inspect.notice_info(b) | {
-            "tree_review": reviews.get(b["id"]), "green_hint": sky.open_hint(b),
+            "tree_review": reviews.get(b["id"]), "green_hint": sky.open_hint(b), "tree_plan": inspect.tree_plan(store, b["id"]),
             "reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
             "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"]),
         } for b in store.boards()]
@@ -286,7 +329,14 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
     @app.post("/api/boards/{board_id}/reference")
     def reference(board_id: str, r: compare.Reference) -> dict:
         try:
-            return or_404(lambda: inspect.approve_reference(store, photos, board_id, r), "Board")
+            return or_404(lambda: inspect.approve_reference(store, photos, board_id, r, finder), "Board")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.put("/api/boards/{board_id}/reference/trees")
+    def mark_trees(board_id: str, r: MarkedTrees) -> dict:
+        try:
+            return inspect.mark_trees(store, board_id, r.trees)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 

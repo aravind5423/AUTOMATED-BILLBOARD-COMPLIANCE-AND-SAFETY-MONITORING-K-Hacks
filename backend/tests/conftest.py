@@ -13,3 +13,9 @@ def oversized():
         road_width_m=32,
         certificate=Certificate(width_m=12, height_m=6, clear_m=3, design_wind_kmh=180),
     )
+
+
+@pytest.fixture(autouse=True)
+def no_past_weather(monkeypatch):
+    """Tests never ask the internet about old storms."""
+    monkeypatch.setattr("hoarding.api.strongest_gust", lambda *a: None)

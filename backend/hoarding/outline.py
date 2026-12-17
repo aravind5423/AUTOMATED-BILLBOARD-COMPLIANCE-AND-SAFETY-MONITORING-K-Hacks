@@ -18,6 +18,7 @@ import cv2
 import httpx
 import numpy as np
 
+from . import trees
 from .photos import Photos
 
 # EfficientSAM Ti converted to ONNX by the labelme project.
@@ -166,39 +167,60 @@ class Finder:
 
     def find(self, photo_id: str, box: tuple[float, float, float, float] | None = None) -> dict | None:
         """Corners in photo pixels, or None. A box is where someone swiped, also in pixels."""
+        with self._lock:
+            known = self._known(photo_id)
+            q = self._swiped(known, np.array(box, float)) if box else self._nearest_middle(known)
+        return None if q is None else {k: [round(float(x), 1), round(float(y), 1)] for k, (x, y) in zip(CORNERS, q)}
+
+    def trees(self, photo_id: str, corners: list | None = None) -> list[dict]:
+        """Outlines of the trees in a photo. Corners of the board are fractions of the photo."""
+        with self._lock:
+            known = self._known(photo_id)
+            return trees.find(known[4], lambda points: self._outlines(known, points), corners)
+
+    def tree_at(self, photo_id: str, x: float, y: float) -> dict | None:
+        with self._lock:
+            known = self._known(photo_id)
+            return trees.at(known[4], lambda points: self._outlines(known, points), x, y)
+
+    def _outlines(self, known: tuple, points: list) -> list[tuple[np.ndarray, float]]:
+        masks, sure = self._said(known, points, ONE_SPOT * len(points))
+        return [(m > 0, float(min(1, s))) for m, s in zip(masks, sure)]
+
+    def _known(self, photo_id: str) -> tuple:
         path = self.photos.path(photo_id)
         if path is None:
             raise KeyError(photo_id)
-        with self._lock:
-            known = self._seen.get(photo_id)
-            if known is None:
-                known = self._seen[photo_id] = self._read(cv2.imread(str(path)))
-                while len(self._seen) > REMEMBER:
-                    self._seen.popitem(last=False)
-            self._seen.move_to_end(photo_id)
-            q = self._swiped(known, np.array(box, float)) if box else self._nearest_middle(known)
-        return None if q is None else {k: [round(float(x), 1), round(float(y), 1)] for k, (x, y) in zip(CORNERS, q)}
+        if photo_id not in self._seen:
+            self._seen[photo_id] = self._read(cv2.imread(str(path)))
+            while len(self._seen) > REMEMBER:
+                self._seen.popitem(last=False)
+        self._seen.move_to_end(photo_id)
+        return self._seen[photo_id]
 
     def _read(self, image: np.ndarray) -> tuple:
         k = min(1.0, SIDE / max(image.shape[:2]))
         small = cv2.resize(image, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
         x = small[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
-        return self._look.run(None, {"batched_images": x})[0], small.shape[:2], k, image.shape[:2]
+        return self._look.run(None, {"batched_images": x})[0], small.shape[:2], k, image.shape[:2], small
+
+    def _said(self, known: tuple, points: list, meaning: list[float]) -> tuple[np.ndarray, np.ndarray]:
+        """The model's shapes at these points, and how sure it is of each."""
+        masks, sure, *_ = self._ask.run(None, {
+            "image_embeddings": known[0], "batched_point_coords": np.array(points, np.float32)[None, None],
+            "batched_point_labels": np.array(meaning, np.float32)[None, None], "orig_im_size": np.array(known[1], np.int64)})
+        return masks[0, 0], sure[0, 0]
 
     def _answers(self, known: tuple, points: list, meaning: list[float]):
         """Board like shapes the model sees there: corners, fit and the model's own certainty."""
-        features, size, _, _ = known
-        masks, sure, *_ = self._ask.run(None, {
-            "image_embeddings": features, "batched_point_coords": np.array(points, np.float32)[None, None],
-            "batched_point_labels": np.array(meaning, np.float32)[None, None], "orig_im_size": np.array(size, np.int64)})
-        for mask, s in zip(masks[0, 0], sure[0, 0]):
+        for mask, s in zip(*self._said(known, points, meaning)):
             for join in (False, True) if meaning is BOX else (False,):
                 found = four_corners(mask, join)
                 if found and found[1] >= LEAST_FIT:
                     yield found[0], found[1], float(min(1, s))
 
     def _nearest_middle(self, known: tuple) -> np.ndarray | None:
-        _, (h, w), k, whole = known
+        _, (h, w), k, whole, _ = known
         found, edge = [], 0.012 * max(w, h)
         for x, y in SPOTS:
             for q, fit, sure in self._answers(known, [[x * w, y * h]], ONE_SPOT):
@@ -220,7 +242,7 @@ class Finder:
         return _inside(best / k, whole)
 
     def _swiped(self, known: tuple, box: np.ndarray) -> np.ndarray | None:
-        _, _, k, whole = known
+        _, _, k, whole, _ = known
         box = np.concatenate([np.minimum(box[:2], box[2:]), np.maximum(box[:2], box[2:])]) * k
         if min(box[2:] - box[:2]) < 8:
             return None
