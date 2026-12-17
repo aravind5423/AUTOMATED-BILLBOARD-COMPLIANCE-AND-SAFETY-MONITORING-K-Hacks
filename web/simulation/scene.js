@@ -4,7 +4,7 @@
 // Everything here only draws. What happens to the board is decided in physics.js.
 import * as T from './vendor/three.min.js';
 import { windAt } from './flow.js';
-import { heading } from './physics.js';
+import { heading, posts, postRadius } from './physics.js';
 
 const REACH = 150; // metres shown around the board
 const INK = '#211a14', ORANGE = '#f76b2d', RED = '#cf1020';
@@ -343,10 +343,18 @@ export function createScene(host, { street, board, onPick }) {
   const zoneEdge = new T.LineLoop(new T.BufferGeometry(), new T.LineBasicMaterial({ color: RED }));
   scene.add(zone, zoneEdge);
   let size = null, licensed = null, towards = street.facing, tilt = 0;
-  const empty = (g) => { g.traverse((o) => { o.geometry?.dispose(); }); g.clear(); };
+  const empty = (g) => {
+    const materials = new Set();
+    g.traverse(o => {
+      o.geometry?.dispose();
+      if (o.material) for (const m of [o.material].flat()) materials.add(m);
+    });
+    for (const m of materials) { m.map?.dispose(); m.dispose(); }
+    g.clear();
+  };
 
   function face(w, h) {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = Math.max(256, Math.round(1024 * h / w));
+    const c = document.createElement('canvas'); c.width = 1024; c.height = Math.min(2048, Math.max(256, Math.round(1024 * h / w)));
     const pen = c.getContext('2d'), H = c.height;
     pen.fillStyle = ORANGE; pen.fillRect(0, 0, 1024, H);
     pen.fillStyle = '#fff3dc'; pen.beginPath(); pen.arc(1024 - H * 0.2, H * 0.6, H * 0.6, 0, 7); pen.fill();
@@ -359,20 +367,31 @@ export function createScene(host, { street, board, onPick }) {
   }
 
   const labels = { width: [0, 0, 0], height: [0, 0, 0], gap: [0, 0, 0], top: [0, 0, 0], licence: [0, 0, 0] };
-  function setSize(next, allowed) {
+  function setSize(next, allowed, frame) {
     size = next; licensed = allowed;
+    stand.rotation.y = Math.PI - street.facing * Math.PI / 180;
     empty(pivot); empty(measures);
     const { width: w, height: h, gap } = size, steel = paint('#5b554e');
-    const panel = new T.Mesh(new T.BoxGeometry(w, h, 0.4), [steel, steel, steel, steel, new T.MeshLambertMaterial({ map: face(w, h), emissive: '#ffffff', emissiveMap: face(w, h), emissiveIntensity: 0.3 }), steel]);
+    const map = face(w, h);
+    const panel = new T.Mesh(new T.BoxGeometry(w, h, 0.4), [steel, steel, steel, steel, new T.MeshLambertMaterial({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.3 }), steel]);
     panel.position.y = gap + h / 2;
     pivot.add(panel);
-    const legs = w > 9 ? [-0.36, 0, 0.36] : [-0.3, 0.3];
-    for (const s of legs) {
-      const leg = new T.Mesh(new T.BoxGeometry(0.45, gap + h * 0.92, 0.45), steel);
-      leg.position.set(s * w, (gap + h * 0.92) / 2, -0.5);
-      const brace = new T.Mesh(new T.BoxGeometry(0.2, Math.hypot(gap + h * 0.5, 1.8), 0.2), steel);
-      brace.position.set(s * w, (gap + h * 0.5) / 2, -1.3); brace.rotation.x = Math.atan2(1.8, gap + h * 0.5);
-      pivot.add(leg, brace);
+    const legs = posts(frame, w), radius = postRadius(frame), postHeight = gap + h * 0.96;
+    for (const x of legs) {
+      const leg = new T.Mesh(new T.CylinderGeometry(radius * 0.86, radius, postHeight, 16), steel);
+      leg.position.set(x, postHeight / 2, -0.42);
+      const collar = new T.Mesh(new T.CylinderGeometry(radius * 1.4, radius * 1.7, 0.32, 12), steel);
+      collar.position.set(x, 0.32, -0.42);
+      pivot.add(leg, collar);
+    }
+    if (frame === 'truss') {
+      const span = legs[1] - legs[0];
+      for (const x of [-span / 2, span / 2]) for (const sign of [-1, 1]) {
+        const brace = new T.Mesh(new T.BoxGeometry(0.12, Math.hypot(span, postHeight - 0.5), 0.12), steel);
+        brace.position.set(x, (postHeight + 0.5) / 2, -0.65);
+        brace.rotation.z = sign * Math.atan2(span, postHeight - 0.5);
+        pivot.add(brace);
+      }
     }
     for (let y = gap + h * 0.15; y < gap + h; y += h * 0.23) { const beam = new T.Mesh(new T.BoxGeometry(w * 0.98, 0.18, 0.18), steel); beam.position.set(0, y, -0.32); pivot.add(beam); }
     pivot.traverse((o) => { o.castShadow = true; });
@@ -401,9 +420,9 @@ export function createScene(host, { street, board, onPick }) {
   }
 
   /** Mark the ground the board would cover. */
-  function setFall(bearing) {
+  function setFall(bearing, reach = size.gap + size.height) {
     towards = bearing;
-    const [x, y] = heading(bearing), reach = size.gap + size.height, half = size.width / 2;
+    const [x, y] = heading(bearing), half = size.width / 2;
     const p = [[-y * half, x * half], [y * half, -x * half], [y * half + x * reach, -x * half + y * reach], [-y * half + x * reach, x * half + y * reach]];
     zone.geometry.dispose(); zone.geometry = flat(p, 0.42);
     zoneEdge.geometry.dispose(); zoneEdge.geometry = new T.BufferGeometry().setFromPoints(p.map((q) => at(q, 0.44)));
@@ -414,6 +433,8 @@ export function createScene(host, { street, board, onPick }) {
     tilt = angle;
     const forward = Math.abs(((towards - street.facing) % 360 + 360) % 360) < 1;
     pivot.rotation.x = forward ? angle : -angle;
+    // Keep the thickness of the face and rear posts above the rendered road surface.
+    pivot.position.y = (forward ? 0.44 : 1.05) * Math.sin(angle);
     renderer.shadowMap.needsUpdate = true;
   }
 

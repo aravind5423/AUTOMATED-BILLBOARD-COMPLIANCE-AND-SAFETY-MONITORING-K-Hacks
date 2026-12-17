@@ -1,6 +1,7 @@
 // Street simulation: pick a storm, choose where the wind comes from, and watch what one board does.
 import { $, $$, api, html, icon, metres, raw, size as bySize, stateIcon, stateTag } from '/shared/app.js';
 import { atBoard } from './flow.js';
+import { FRAMES } from '/shared/structure.js';
 import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
 
 const wanted = new URLSearchParams(location.search).get('board');
@@ -18,6 +19,9 @@ let board, street, wind, scene, choices, sample;
 // What the person has chosen. fromSet means they picked the direction themselves.
 const s = { storm: 'forecast', peak: 60, from: 0, fromSet: false, strength: 100, size: 'now', custom: null, supposed: 110 };
 let flow = null, effect = 1, outcome = null, run = null;
+let original;
+const supportSource = () => street.facing !== original.facing || s.frame !== original.frame ? 'Scenario' : board.structure ? 'Technician visit' : 'Assumed';
+const massSource = () => s.mass !== original.mass ? 'Scenario' : board.structure?.mass_kg ? 'Technician visit' : 'Example';
 
 /* ---------- The board as numbers ---------- */
 
@@ -27,7 +31,7 @@ function work() {
   const cert = known ? { ...choices.licensed, wind: board.certificate.design_wind_kmh } : { ...choices.now, wind: s.supposed };
   const square = failureWind(size, cert, s.strength / 100); // when the wind hits it square on
   const grip = push(street.facing, s.from), boost = Math.max(1, effect);
-  const towards = fallsTowards(street.facing, s.from), under = underneath(size, towards, street);
+  const towards = fallsTowards(street.facing, s.from), under = underneath(size, towards, street, s.frame);
   const share = load(s.peak * boost, square, street.facing, s.from);
   outcome = {
     size, cert, known, square, grip, boost, towards, under, share, fails: square / Math.sqrt(grip) / boost,
@@ -88,7 +92,7 @@ function streetWords() {
 }
 function hits(o) {
   const list = [];
-  for (const { road, depth } of o.under.roads) list.push(['route', `${road.name ? plain(road.name) : 'A small road'}, ${depth >= road.width * 0.95 ? 'its whole width' : `${Math.round(depth)} m of its ${Math.round(road.width)} m width`}`]);
+  for (const { road, depth } of o.under.roads) list.push(['route', `${road.name ? plain(road.name) : 'A mapped route'}, about ${metres(depth)} along the fall path`]);
   const n = o.under.buildings.length;
   if (n) list.push(['home', n === 1 ? `${o.under.buildings[0].name ?? 'A building'}, ${metres(o.under.buildings[0].h)} tall` : `${n} buildings`]);
   if (o.under.stops.length) list.push(['person', 'A bus stop']);
@@ -100,7 +104,8 @@ const facts = (o) => [
   ['Top of the board', metres(o.size.gap + o.size.height)], ['Area', `${Math.round(o.size.width * o.size.height)} sq m`],
   o.known && ['Licensed size', bySize(o.cert.width, o.cert.height)], o.known && ['Certified for', `${o.cert.wind} km/h`],
   o.known && ['Load against its licence', `${(tipping(o.size.width, o.size.height, o.size.gap) / tipping(o.cert.width, o.cert.height, o.cert.gap)).toFixed(1)} times`],
-  ['Faces', `${compass(street.facing)}, assumed`],
+  ['Faces', `${street.facing}° ${compass(street.facing)}`],
+  ['Support model', supportSource()], ['Mass source', massSource()],
 ].filter(Boolean);
 
 function drawSide(list) {
@@ -114,7 +119,7 @@ function drawSide(list) {
       <label class="sr" for="which">Board</label><select id="which">${list.map((b) => html`<option value="${b.id}" ${b.id === board.id ? raw('selected') : ''}>${b.id}, ${b.street ?? b.zone_name}</option>`)}</select></div>
     <section class="stack" style="--gap:6px"><h1>${board.street ?? 'Unregistered board'}</h1>
       <p class="soft">${board.id}, ${board.zone_name}</p><p class="row small" style="--gap:8px"><span class="soft">On record</span>${stateTag(board.state)}</p>
-      ${sample && html`<p class="soft small">This is a made up board on a real street.</p>`}</section>
+      <p class="note small">${sample ? 'Simulated billboard on a real street. Its location and records are examples.' : 'Check the site and drawings before relying on this model.'}</p></section>
     <section class="verdict" data-verdict aria-label="Result"></section>
     <section><h2>Storm</h2>
       <div class="storms" role="radiogroup" aria-label="Storm" style="margin-top:10px">${storms.map((x) => html`<label><input type="radio" name="storm" value="${x.id}" data-gust="${x.gust}"><span>${x.name}</span><small>${x.gust} km/h</small></label>`)}</div>
@@ -126,6 +131,15 @@ function drawSide(list) {
     <section><h2>The board</h2>
       <div class="seg" role="group" aria-label="Size to test">${[['now', choices.measured ? 'Measured' : choices.licensed ? 'On record' : 'Example'], choices.measured && choices.licensed && ['licensed', 'Licensed'], ['custom', 'Try a size']].filter(Boolean).map(([id, words]) => html`<button type="button" data-size="${id}" aria-pressed="${s.size === id}">${words}</button>`)}</div>
       <div data-custom></div>
+      <div class="stack setup">
+        <label class="field">Ground supports<select id="supports">${Object.entries(FRAMES).map(([id, label]) => html`<option value="${id}" ${id === s.frame && 'selected'}>${label}</option>`)}</select></label>
+        <div class="pair">
+          <label class="field">Face bearing (°)<input id="bearing" type="number" min="0" max="359" required value="${street.facing}"></label>
+          <label class="field">Total mass (kg)<input id="mass" type="number" min="10" max="100000" required value="${s.mass}"></label>
+        </div>
+        <p class="hint">Measure clockwise from true north. Include the frame in the mass. ${board.structure ? 'Supports recorded on a technician visit.' : 'No survey on file. These are example inputs.'} Edits apply to this simulation only.</p>
+        <button class="btn small" data-reset>Restore original structure</button>
+      </div>
       <dl class="facts" data-facts></dl>
       ${choices.licensed ? html`<label class="slide" for="strength"><span>Strength left in the base</span><span class="num" data-strength></span></label>
         <input type="range" id="strength" min="30" max="100" step="5" value="${s.strength}"><p class="hint">Rust and cracks lower it. Only an engineer can measure it.</p>`
@@ -138,7 +152,8 @@ function drawSide(list) {
       <p>What is real and what is not:</p>
       <ul><li>Building outlines, roads and bridges are from OpenStreetMap.</li>
         <li>${heightWords()}</li>
-        <li>Flyover heights and the way the board faces are assumed.</li>
+        <li>Flyover heights are estimates. A technician can record supports and bearing on a visit. Otherwise the model uses board width and nearby roads.</li>
+        <li>Frame type changes the mass distribution and where the posts can hit. It does not establish the strength of the base.</li>
         <li>Cars are only there for scale. Only mapped trees are shown.</li></ul>
       <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
     <section class="run"><button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
@@ -148,6 +163,21 @@ function drawSide(list) {
   $('#peak').oninput = (e) => { s.peak = Number(e.target.value); s.storm = null; changed(); };
   $('#strength')?.addEventListener('input', (e) => { s.strength = Number(e.target.value); changed(); });
   $('#supposed')?.addEventListener('input', (e) => { s.supposed = Number(e.target.value); changed(); });
+  $('#supports').onchange = e => { s.frame = e.target.value; resized(false); };
+  for (const input of [$('#bearing'), $('#mass')]) input.onchange = () => {
+    if (!input.reportValidity()) { input.value = input.id === 'bearing' ? street.facing : s.mass; return; }
+    if (input.id === 'bearing') street.facing = input.valueAsNumber;
+    else s.mass = input.valueAsNumber;
+    resized(false);
+  };
+  $('[data-reset]').onclick = () => {
+    $('#bearing').value = street.facing = original.facing;
+    $('#mass').value = s.mass = original.mass;
+    $('#supports').value = s.frame = original.frame;
+    s.size = 'now';
+    s.custom = null;
+    resized();
+  };
   for (const b of $$('[data-size]')) b.onclick = () => { s.size = b.dataset.size; s.custom ??= { ...choices.now }; resized(); };
   $('[data-worst]').onclick = () => { s.fromSet = true; s.from = worstFrom(); changed(); askFlow(); };
   $('[data-run]').onclick = start;
@@ -161,7 +191,7 @@ const heightWords = () => {
 /** Straight at the front or the back, whichever would throw the board further onto the road. */
 function worstFrom() {
   const harm = (from) => {
-    const u = underneath(sizeNow(), fallsTowards(street.facing, from), street);
+    const u = underneath(sizeNow(), fallsTowards(street.facing, from), street, s.frame);
     return u.roads.reduce((sum, r) => sum + r.depth * r.road.width, 0) + u.stops.length * 200;
   };
   const back = (street.facing + 180) % 360;
@@ -206,7 +236,7 @@ function turnable(svg) {
 function changed() { if (run) stop(); update(); }
 function resized(redraw = true) {
   if (run) stop();
-  scene.setSize(sizeNow(), choices.licensed);
+  scene.setSize(sizeNow(), choices.licensed, s.frame);
   if (flow) { effect = atBoard(flow, { ...sizeNow(), facing: street.facing }); }
   scene.refreshShadows();
   for (const b of $$('[data-size]')) b.setAttribute('aria-pressed', b.dataset.size === s.size);
@@ -215,7 +245,7 @@ function resized(redraw = true) {
 }
 function update() {
   const o = work();
-  scene.setFall(o.towards); scene.setDanger(o.share); if (!run) scene.setWind(s.peak);
+  scene.setFall(o.towards, o.under.reach); scene.setDanger(o.share); if (!run) scene.setWind(s.peak);
   $('[data-verdict]').innerHTML = String(verdict(o));
   $('[data-peak]').textContent = `${s.peak} km/h`;
   $('#peak').value = s.peak;
@@ -228,7 +258,7 @@ function update() {
   $('[data-facts]').innerHTML = String(html`${facts(o).map(([k, v]) => html`<div><dt>${k}</dt><dd class="num">${v}</dd></div>`)}`);
   if ($('[data-strength]')) $('[data-strength]').textContent = `${s.strength}%`;
   if ($('[data-supposed]')) $('[data-supposed]').textContent = `${s.supposed} km/h`;
-  $('[data-reach]').textContent = `It would fall to the ${compass(o.towards)} and reach ${metres(o.size.gap + o.size.height)}. On that ground:`;
+  $('[data-reach]').textContent = `It could reach ${metres(o.under.reach)} to the ${compass(o.towards)} before meeting ${o.under.contact.type === 'building' ? 'a building' : 'the ground'}. The projected path includes`;
   $('[data-hits]').innerHTML = String(html`${hits(o).map(([i, words]) => html`<li>${raw(icon(i, 22))}<span>${words}</span></li>`)}`);
   for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${choices.example && s.size === 'now' ? 'example size' : bySize(o.size.width, o.size.height)}`, licence: o.known ? `Licensed ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
 }
@@ -238,7 +268,9 @@ function update() {
 function start() {
   stop();
   const o = outcome;
-  run = { ...plan({ peak: s.peak, fails: o.square / o.boost, facing: street.facing, from: s.from, length: o.size.gap + o.size.height, stopAt: o.under.stopAt }), t: 0, playing: true, pace: 1, told: '' };
+  run = { ...plan({ peak: s.peak, fails: o.square, boost: o.boost, facing: street.facing, from: s.from,
+    size: o.size, frame: s.frame, mass: s.mass, stopAt: o.under.stopAt, contact: o.under.contact }),
+    t: 0, playing: true, pace: 1 };
   const box = $('#player');
   box.hidden = false;
   box.innerHTML = String(html`<div class="now"><b class="num" data-now></b><b class="num" data-load></b><span class="said" data-said></span></div>
@@ -349,6 +381,14 @@ async function begin() {
   const measured = m && { width: m.width_m.value, height: m.height_m.value, gap: m.clear_m.value };
   choices = { licensed, measured: Boolean(measured), example: !measured && !licensed, now: measured ?? licensed ?? { width: 6, height: 3, gap: 3 } };
   sample = Boolean(board.sample);
+  original = {
+    frame: board.structure?.frame ?? (choices.now.width > 9 ? 'truss' : 'twin'),
+    facing: board.structure?.facing ?? street.facing,
+    mass: board.structure?.mass_kg ?? 2000,
+  };
+  street.facing = original.facing;
+  s.frame = original.frame;
+  s.mass = original.mass;
   document.title = `${board.id}, street simulation`;
   await document.fonts.load('600 40px "Anek Latin"').catch(() => {}); // street names are drawn with it
   try {
@@ -363,7 +403,7 @@ async function begin() {
   if (wind.mode === 'practice') { s.storm = wind.storm; s.peak = wind.peak.gust; } else if (wind.risks[board.id]?.gust) s.peak = wind.risks[board.id].gust;
   else { s.storm = 'vardah'; s.peak = wind.storms.find((x) => x.id === 'vardah').gust; }
   s.from = Math.round(usualFrom());
-  scene.setSize(sizeNow(), licensed);
+  scene.setSize(sizeNow(), licensed, s.frame);
   drawSide(list);
   drawTools();
   update();
