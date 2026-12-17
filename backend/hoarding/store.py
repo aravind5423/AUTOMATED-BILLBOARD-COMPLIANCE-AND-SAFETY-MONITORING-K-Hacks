@@ -78,6 +78,8 @@ class Store:
             # Earlier registers recorded dispatch only. Never infer delivery from it.
             self._db.execute("ALTER TABLE boards ADD COLUMN notice_received_on TEXT")
         self._lock = threading.RLock()
+        # Only the opt-in demo routes change this set. A restart restores every record.
+        self._demo_deleted: set[str] = set()
 
     @contextmanager
     def transaction(self):
@@ -106,8 +108,22 @@ class Store:
             return self._db.execute(sql, list(values.values())).lastrowid
 
     # Boards
+    def demo_deleted(self) -> list[str]:
+        with self._lock:
+            return sorted(self._demo_deleted)
+
+    def set_demo_deleted(self, board_id: str, deleted: bool) -> None:
+        with self._lock:
+            if not self.board(board_id):
+                raise KeyError(board_id)
+            if deleted:
+                self._demo_deleted.add(board_id)
+            else:
+                self._demo_deleted.discard(board_id)
+
     def boards(self) -> list[dict]:
-        return self._rows("SELECT * FROM boards ORDER BY id")
+        with self._lock:
+            return [b for b in self._rows("SELECT * FROM boards ORDER BY id") if b["id"] not in self._demo_deleted]
 
     def board(self, board_id: str) -> dict | None:
         return next(iter(self._rows("SELECT * FROM boards WHERE id = ?", board_id)), None)
@@ -125,7 +141,8 @@ class Store:
     def next_unregistered_id(self, zone_code: str) -> str:
         """An ID for a board nobody registered, such as 'TEY U003'."""
         start = f"{zone_code} U"
-        used = [int(b["id"][len(start):]) for b in self.boards() if b["id"].startswith(start)]
+        # IDs stay reserved even while a demo board is out of view.
+        used = [int(b["id"][len(start):]) for b in self._rows("SELECT id FROM boards") if b["id"].startswith(start)]
         return f"{start}{max(used, default=0) + 1:03d}"
 
     # Retain approved photos even when a later report changes the board's latest photo.
@@ -198,7 +215,9 @@ class Store:
         return next(iter(self._rows("SELECT * FROM jobs WHERE board_id = ? AND done_at IS NULL", board_id)), None)
 
     def open_jobs(self) -> list[dict]:
-        return self._rows("SELECT * FROM jobs WHERE done_at IS NULL ORDER BY at")
+        with self._lock:
+            return [j for j in self._rows("SELECT * FROM jobs WHERE done_at IS NULL ORDER BY at")
+                    if j["board_id"] not in self._demo_deleted]
 
     def add_job(self, board_id: str, reasons: list[str]) -> dict:
         """Open a job, or add the new reasons to one already open for this board."""

@@ -232,6 +232,43 @@ def job_for(client, **check):
     return client.get("/api/jobs").json()[0]["id"]
 
 
+def test_temporary_delete_is_unavailable_on_normal_server(client):
+    assert client.get("/api/demo").json() == {"enabled": False, "deleted": []}
+    assert client.delete("/api/demo/boards/TEY%200142").status_code in (404, 405)
+    assert client.get("/api/boards/TEY%200142").status_code == 200
+
+
+def test_demo_deletion_hides_board_and_job_until_restored(tmp_path):
+    client = TestClient(create_app(tmp_path, demo=True))
+    job = job_for(client)
+    path = "/api/demo/boards/TEY%200142"
+    original = client.get("/api/boards/TEY%200142").json()
+    assert client.delete("/api/demo/boards/unknown").status_code == 404
+    for _ in range(2):
+        assert client.delete(path).json() == {"enabled": True, "deleted": ["TEY 0142"]}
+    assert "TEY 0142" not in {b["id"] for b in client.get("/api/boards").json()}
+    assert client.get("/api/boards/TEY%200142").status_code == 404
+    assert client.get("/api/boards/TEY%200142/street").status_code == 404
+    assert client.get(f"/api/jobs/{job}").status_code == 404
+    assert "TEY 0142" not in client.get("/api/wind").json()["risks"]
+    assert client.put(path).json()["deleted"] == []
+    assert client.get("/api/boards/TEY%200142").json() == original
+    assert client.get(f"/api/jobs/{job}").status_code == 200
+
+
+def test_demo_keeps_ids_reserved_and_resets_on_restart(tmp_path):
+    client = TestClient(create_app(tmp_path, demo=True))
+    job_for(client, **NOWHERE)
+    board = next(b for b in client.get("/api/boards").json() if not b["registered"])
+    assert client.delete(f"/api/demo/boards/{board['id']}").status_code == 200
+    job_for(client, **NOWHERE)
+    other = next(b for b in client.get("/api/boards").json() if not b["registered"])
+    assert other["id"] != board["id"]
+    reopened = TestClient(create_app(tmp_path, demo=True))
+    assert reopened.get("/api/demo").json()["deleted"] == []
+    assert reopened.get(f"/api/boards/{board['id']}").status_code == 200
+
+
 def test_simulation_uses_observed_supports_only_for_this_board(client):
     job = job_for(client)
     path = f"/api/jobs/{job}/visit"

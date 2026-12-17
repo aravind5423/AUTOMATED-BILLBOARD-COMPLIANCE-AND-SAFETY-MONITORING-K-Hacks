@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -72,7 +72,7 @@ def simulate_url(o: Observation) -> str:
     return "/tunnel/?" + urlencode(q, safe=",")
 
 
-def create_app(data: Path | None = None) -> FastAPI:
+def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
     """data is where the register and photos live. Tests pass a temporary folder."""
     data = data or Path(os.environ.get("HOARDING_DATA", ROOT / "data"))
     data.mkdir(parents=True, exist_ok=True)
@@ -90,7 +90,12 @@ def create_app(data: Path | None = None) -> FastAPI:
         yield
         watch.stop()
 
-    app = FastAPI(title="Chennai billboards", lifespan=running)
+    def check_visible(request: Request):
+        if request.path_params.get("board_id") in store.demo_deleted():
+            raise HTTPException(404, "Board deleted from this demo. Restore it under All boards")
+
+    app = FastAPI(title="Chennai billboards", lifespan=running,
+                  dependencies=[Depends(check_visible)] if demo else [])
     app.state.store, app.state.watch = store, watch
 
     @app.exception_handler(RequestValidationError)
@@ -203,6 +208,22 @@ def create_app(data: Path | None = None) -> FastAPI:
             return or_404(lambda: inspect.visit(store, photos, job_id, r), "This job was")
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+    # The dashboard can temporarily take a board out of an isolated rehearsal.
+    @app.get("/api/demo")
+    def demo_state() -> dict:
+        return {"enabled": demo, "deleted": store.demo_deleted()}
+
+    if demo:
+        @app.delete("/api/demo/boards/{key}")
+        def delete_from_demo(key: str) -> dict:
+            or_404(lambda: store.set_demo_deleted(key, True), "Board")
+            return demo_state()
+
+        @app.put("/api/demo/boards/{key}")
+        def restore_to_demo(key: str) -> dict:
+            or_404(lambda: store.set_demo_deleted(key, False), "Board")
+            return demo_state()
 
     # Corporation
     @app.get("/api/boards")

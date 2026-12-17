@@ -14,7 +14,7 @@ def prepare(folder: Path):
     """Populate a new sample register through the same routes the dashboard uses."""
     if any(folder.iterdir()):
         raise ValueError("Use an empty folder for the rehearsal")
-    app = create_app(folder)
+    app = create_app(folder, demo=True)
     client = TestClient(app)
 
     def post(path, **kwargs):

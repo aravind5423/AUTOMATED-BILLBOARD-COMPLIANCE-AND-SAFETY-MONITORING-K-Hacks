@@ -118,6 +118,8 @@ class Watch:
 
     def update(self) -> None:
         cells = sorted({cell(b["lat"], b["lon"]) for b in self.store.boards()})
+        if not cells:
+            return
         try:
             self.hours = self._get(cells)
             self.updated_at, self.problem = now(), None
@@ -130,6 +132,8 @@ class Watch:
         """Write real alerts into each board's log when they begin and end."""
         risks = self._risks(None)
         for board in self.store.boards():
+            if board["id"] not in risks:
+                continue  # added or restored after the last risk snapshot
             at_risk, open_alert = risks[board["id"]]["level"] == "at_risk", self.store.open_alert(board["id"])
             if at_risk and not open_alert:
                 self.store.begin_alert(board["id"], risks[board["id"]]["why"])
@@ -177,7 +181,7 @@ class Watch:
         """Everything the dashboard needs in one answer."""
         storm = self.practice
         boards, risks = self.store.boards(), self._risks(storm)
-        every = [self._coming(b, storm) for b in boards]
+        every = [storm_hours(STORMS[storm]["gust"])] if storm else [self._coming(b, None) for b in boards]
         hours = {}
         for h in (h for series in every for h in series):
             if h["at"] not in hours or h["gust"] > hours[h["at"]]["gust"]:
