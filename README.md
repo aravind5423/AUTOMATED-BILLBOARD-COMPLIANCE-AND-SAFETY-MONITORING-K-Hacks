@@ -40,7 +40,7 @@ uvicorn hoarding.server:app --reload
 The register starts with 18 made up boards and two made up requests, marked as samples. It is kept in `data/`. Delete
 that folder to start again.
 
-**The first start** downloads a 41 MB model that finds boards in photos, and keeps it in `data/models`.
+**The first start** downloads a 41 MB model that finds boards and trees in photos, and keeps it in `data/models`.
 Until it is there, people mark the corners by hand. After an update, run `pip install -r requirements.txt`
 again, because new parts may need new packages.
 
@@ -133,14 +133,17 @@ obstruction. An unmatched view leaves the case open.
 
 ## Compare nearby trees
 
-Approve a reference photo before a technician visits. On the phone, match the reference view
-and record the Green Committee permit and any storm damage. When the visit arrives, the server
-compares the shared street area outside the board. Missing or poorly matched photos show as
-unchecked. An observation by a technician can still start a review without a photo.
+1. Send a technician to a board. On the phone, take a photo, mark the board and open the **Trees**
+   step. The trees are outlined. Tap one that was missed, or tap a wrong outline to remove it. This
+   visit is the first record.
+2. Visit the same board again. The phone shows the earlier photo so the new one is taken from the
+   same spot. The **Trees** step then lines up both photos and asks about each tree that looks different.
+3. On the dashboard, open the board. **Trees** shows a slider, each tree, the strongest gust between
+   the photos and the next check date. **Complete tree review** requires a staff note.
 
-In the dashboard choose **Tree reviews** in Today or on the map. Open a board to see the
-original patch outlined and the new view. **Complete tree review** requires a staff note.
-The comparison measures visible colour. It cannot establish why greenery disappeared.
+A review opens only when trees close to the board were lost and the others were not. Public photos of
+the same view are compared too, and can only ask for a visit. The photos show what changed. They
+cannot show who did it. Try it without a camera in **Rehearse the photo checks** above.
 
 ## Where things live
 
@@ -154,6 +157,7 @@ The comparison measures visible colour. It cannot establish why greenery disappe
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/notice.py` | Draft PDF from a single visit or citizen check |
 | `backend/hoarding/compare.py` | Match site photos, check removal and compare greenery |
+| `backend/hoarding/trees.py` | Outlines trees in a photo and compares them one by one later |
 | `backend/hoarding/satellite.py` | Greenery lost near a board, from free satellite images |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/wind.py` | Forecast, alerts and practice storms |

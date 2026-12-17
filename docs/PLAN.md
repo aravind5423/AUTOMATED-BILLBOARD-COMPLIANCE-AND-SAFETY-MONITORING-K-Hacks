@@ -42,6 +42,7 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | Show cause drafts for licensed hoardings | `backend/hoarding/notice.py` |
 | API for the three interfaces | `backend/hoarding/api.py` |
 | Real streets around every sample board, from OpenStreetMap and Google heights | `backend/hoarding/streets.py` |
+| Trees: outlines, comparison, pattern and check dates | `backend/hoarding/trees.py`, `web/shared/trees.js` |
 | Forecast checked every 15 minutes, boards at risk flagged, practice storms | `backend/hoarding/wind.py` |
 | City map with small 3D boards, risk areas in red, alert banner, practice storms | `web/corporation/map.js`, `wind.js` |
 | Background map of Chennai that works offline | `backend/hoarding/tiles.py` |
@@ -301,9 +302,10 @@ the rest of the stretch was left alone](https://www.thenewsminute.com/amp/story/
 
 ![Trees in the view zone compared with their neighbours](images/view-zone.svg)
 
-**What is built.** Two photos of the same street are lined up and green pixels compared. It
-opens a tree review with a follow up job and an officer decision. It runs only when a technician
-happens to visit, and it treats all green the same.
+**What is built.** Trees are outlined on the first photo, then each one is compared in every later
+photo that shows the same view. Trees close to the board are judged against the trees further away.
+Satellites add a hint in the background. The older colour test remains only for boards whose trees
+nobody has marked yet.
 
 **What we learned by testing it, 17 Dec 2026**
 
@@ -311,60 +313,79 @@ happens to visit, and it treats all green the same.
 |---|---|---|
 | Green colour on a real photo from the hackathon venue | Found about 74% of the big tree. Also marked a lawn and a water pump | Stop relying on colour |
 | The outline model we already ship, on the same tree | Outlined the whole tree from two points | Record each tree by its outline |
+| Outlining the same spot again in the new photo | Gave a shape whether the tree was there or not | Do not compare shapes |
+| Learning what these trees look like in the first photo, then asking if each place still looks so | Told gone from still there in other light | Use this, with "hard to tell" in between |
 | Satellite passes over Anna Salai in a year | 91 images since December 2025, about 30 clear at the board. Longest gap 48 days, July to September | Use it as a hint, never as the alarm |
 | Satellite green reading at the board over those 30 | Moves between 0.16 and 0.30 with no known felling | Never judge on one image |
 
 #### How we compare
 
-1. **Record each tree.** The technician taps a tree and its foot. The app outlines the crown and
-   works out height, crown width and distance with the same maths used for boards.
-2. **Work out the view zone.** This is the space between the board and drivers up to 100 m away
-   on the side it faces. A tree counts if its crown sits in that space and rises above the line
-   from a driver's eye to the bottom of the board. Every other tree is a neighbour.
-3. **Line up the two photos** using buildings. This part is built. The camera shows the earlier
-   photo faintly on top so the next one is taken from the same spot.
-4. **Compare tree by tree.** Same, thinner, cut back, gone, or cannot tell. Crown outline decides,
-   not colour, so a tree that dropped its leaves is not called cut.
+1. **Record the trees.** The app outlines them by itself. One tap adds a missed tree or removes a
+   wrong one. An officer can correct them later. At most eight for each board.
+2. **Sort them.** Trees within about a third of a board width of the board in the photo are close to
+   it. The rest are further away.
+3. **Line up the two photos** using buildings, and even out the light. The technician sees the
+   earlier photo first, so the new one is taken from the same spot.
+4. **Compare tree by tree.** Still there, hard to tell, cut back, gone, or not in this photo. The
+   technician is asked about every tree that is not clearly there, and their answer counts more.
 5. **Compare the two groups.** This is the heart of it.
 
-| Trees in the view zone | Neighbours | What the app says |
+| Close to the board | Further away | What the app says |
 |---|---|---|
-| Lost | Unchanged | Only the trees in front of the board changed. Review it |
-| Lost | Lost too | Looks like a storm or the season. Take new photos, no review |
-| Thinner over two visits, not cut | Unchanged | A tree may be dying. Send a technician, because trees have been poisoned for boards |
-| Unchanged | Any | No change |
-| Too few neighbours, or photos do not line up | | Cannot tell. Retake |
+| Lost | Unchanged | Trees close to the board changed. Opens a review |
+| Lost | At least half lost too | Trees were lost along the whole street. No review |
+| Unchanged | Lost | A tree further away changed. Noted, no review |
+| Lost | None in view | Opens a review and says there is nothing to compare with |
+| Hard to tell | Any | Needs a look on site |
+| The photos do not line up, or it is dark | | Could not compare. Take another photo |
 
-6. **Rule out the innocent reasons.** The app looks up the strongest gust between the two photos
-   itself, instead of asking. It asks for the Green Committee application number, and whether the
-   tree is on public or private land, because [pruning or felling on private land does not need
-   the committee](https://www.dtnext.in/news/chennai/who-is-cutting-tress-734025).
-7. **Show what was gained.** How much of the board the trees hid before and after. "Hidden 60%,
-   now 5%" is the clearest fact an officer can read.
+6. **Show the innocent reasons.** The strongest gust between the two photos is looked up and shown,
+   with the permit answer and any storm damage the technician saw. A permit or storm damage means
+   no review is opened.
+7. **Show what was gained.** How much of the board the trees hid before and now, when it changed by
+   at least 5 points.
 
 The app never says who did it. It says what changed, where, and between which dates.
 
-**Starting values, to be tuned on real photos.** Cut back means at least 40% of the crown outline
-is gone. Unchanged means under 15%. A review needs two neighbours at least. A storm means a gust
-of 60 km/h or more between the photos.
+**Starting values, to be tuned on real pairs.** Gone means under 30% of the crown still looks like
+the tree. Cut back means 30 to 60%, hard to tell 60 to 75%, still there 75% or more.
+
+**Tested on real street photos, 18 Dec 2026.** 15 photos from several countries, one of them from our
+venue. The second visit was made by editing each photo: the camera moved, four kinds of light, and one
+tree removed or its top half cut away. Trees covering 2% of the photo or more:
+
+| What was done to the tree | Cases | Still there | Hard to tell | Cut back or gone |
+|---|---|---|---|---|
+| Nothing | 71 | 69 | 1 | 1 |
+| Removed | 71 | 0 | 4 | 67 |
+| Top half cut away | 71 | 20 | 25 | 26 |
+
+The one false alarm was a lawn that had been outlined as a tree, in strong light from one side. Wrong
+outlines are why a person checks them on the first visit. A removed tree is noticed. Trimming half a crown is missed in about 3 cases of 10, so the
+technician's own eyes still matter. One dark photo was refused in some lights, as it should be.
+Edited photos are easier than real ones: no leaf fall, no new buildings, no parked lorries. Step 26,
+real pairs from different days, decides whether these numbers hold.
+
+**Planned, not built.** Height and distance of each tree, the true view zone from a driver's eye,
+a slow decline over several visits, and the Green Committee application number.
 
 #### When we compare
 
 | Moment | Why then | What happens |
 |---|---|---|
-| A licence is granted, or a board is first measured | Before anyone has a reason to cut | First record of every tree. No record, no accusation later |
+| A technician first measures a board | Before anyone has a reason to cut | First record of every tree. No record, no accusation later |
 | The advert changes | Reported cases name the advert the trees were cut for | Any photo with a new poster asks for a tree check within 14 days |
-| Any photo of the board arrives | It costs nothing extra | Citizen and technician photos are compared automatically |
-| A citizen reports a cut tree | Stumps get removed | Technician job due in 2 days |
-| After a gust of 60 km/h or more | Trees fall on their own | New photos become the new record. Nobody is flagged |
-| The licence is renewed | The corporation has the most say then | Tree record shown beside the renewal |
+| Any photo of the board arrives | It costs nothing extra | Citizen and technician photos are compared automatically. A public photo can only ask for a visit |
+| A citizen reports a cut tree | Stumps get removed | Technician job. The 2 day limit is not built yet |
+| After a gust of 60 km/h or more | Trees fall on their own | The gust is shown beside the comparison. Fresh photos after every storm are not asked for yet |
+| The licence is renewed | The corporation has the most say then | Not built yet. The tree record is on the board's page |
 
 #### How often
 
 | Board | Photo check at least every | Why |
 |---|---|---|
-| Trees stand in the view zone now | 60 days | There is something to gain by cutting, and fresh cuts are still visible |
-| Trees near, none in the way yet | 180 days | They can grow into the view |
+| Trees stand close to the board now | 60 days | There is something to gain by cutting, and fresh cuts are still visible |
+| Trees in view, none close | 180 days | They can grow into the view |
 | No trees near | 365 days | Only to notice new planting |
 | An open or past tree review | 30 days, for 6 months | To catch a second cut and to see regrowth |
 
@@ -372,7 +393,7 @@ of 60 km/h or more between the photos.
 * Compare with the last photo and with one from the same season a year earlier. In a dry forest in
   southern India [leaves age and drop mostly from January to March](https://ecologicalprocesses.springeropen.com/track/pdf/10.1186/2192-1709-3-1).
   Chennai's street trees may differ, so we record which trees shed.
-* These are starting values too. An officer can change them.
+* These are starting values too. The season comparison and a setting for officers are not built yet.
 
 #### Satellite, in the background
 
@@ -439,12 +460,12 @@ We found no public list of decisions, so staff type the application number for n
 
 #### What each person sees
 
-* **Citizen.** "Tree cut or damaged nearby" stays one tap. It now asks for one photo of the stump.
-* **Technician.** A trees step: tap each tree, see its outline, confirm. Repeat visits show the
-  earlier photo as a guide.
+* **Citizen.** "Tree cut or damaged nearby" stays one tap. Asking for a photo of the stump comes later.
+* **Technician.** A Trees step. The first visit checks the outlines. Later visits show the earlier
+  photo as a guide, a slider, and one question for each tree that looks different.
 * **Corporation.** A Trees section on the board: before and after slider, each tree with its
-  status, the view zone on the map, next check date. Today lists overdue checks.
-* **Simulation.** The recorded trees stand where they really are, at their real height.
+  status, the wind, the permit answer and the next check date. Today lists overdue checks.
+* **Simulation.** Later, the recorded trees stand where they really are, at their real height.
 
 #### What we will not claim
 
@@ -616,11 +637,11 @@ Steps 19 to 23 are the solid first version. Each one is useful without the next.
 
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
-| 19 | `feat(trees)`: a record for each tree, and the view zone | 8, 10 | Given a board and trees, the app says which ones hide it and by how much | To do |
-| 20 | `feat(trees)`: technician records trees with one tap each | 19 | Eight of ten trees on real photos outlined without drawing | To do |
-| 21 | `feat(trees)`: compare tree by tree, then view zone against neighbours | 19, 20 | Cut, storm, leaf fall and poor photo cases each give the right answer | To do |
-| 22 | `feat(trees)`: when to check: triggers, due dates, gust lookup | 21, 9 | A new poster, a report and a storm each set the right date | To do |
-| 23 | `feat(trees)`: Trees section for officers, and the decision | 21, 22 | An officer can go from flag to outcome on one screen | To do |
+| 19 | `feat(trees)`: a record for each tree, and the view zone | 8, 10 | Given a board and trees, the app says which ones hide it and by how much | Done in the photo. Heights and the driver's view to do |
+| 20 | `feat(trees)`: technician records trees with one tap each | 19 | Eight of ten trees on real photos outlined without drawing | Done. Needs checking on our own streets |
+| 21 | `feat(trees)`: compare tree by tree, then view zone against neighbours | 19, 20 | Cut, storm, leaf fall and poor photo cases each give the right answer | Done. Tested on edited photos, real pairs in step 26 |
+| 22 | `feat(trees)`: when to check: triggers, due dates, gust lookup | 21, 9 | A new poster, a report and a storm each set the right date | Done, except a photo round after storms |
+| 23 | `feat(trees)`: Trees section for officers, and the decision | 21, 22 | An officer can go from flag to outcome on one screen | Done |
 | 24 | `feat(trees)`: monthly satellite hint | | A known clearing is noticed with its dates | Done first, on request |
 | 25 | `feat(trees)`: recorded trees in the simulation and the driver's view | 19, 12 | The same view with and without the trees | To do |
 | 26 | `test(trees)`: 20 pairs of real photos taken on different days | 21 | No tree wrongly called gone | To do. The team takes the photos |
@@ -745,3 +766,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Fixed a stray 0 that showed under the title of new requests and newly granted boards |
 | 17 Dec 2026 | Tree check planned in full: how, when and how often to compare. View zone against neighbours replaces the colour test. Not built yet |
 | 17 Dec 2026 | Greenery from space: free satellite images find clearings near a board. Tested on Panagal Park |
+| 18 Dec 2026 | Trees are outlined one by one and compared with every later photo of the same view. Trees close to the board are judged against the rest. Check dates, past gusts, a Trees step for technicians and a slider for officers |
