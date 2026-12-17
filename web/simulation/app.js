@@ -1,0 +1,377 @@
+// Street simulation: pick a storm, choose where the wind comes from, and watch what one board does.
+import { $, $$, api, html, icon, metres, raw, size as bySize, stateIcon, stateTag } from '/shared/app.js';
+import { atBoard } from './flow.js';
+import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
+
+const wanted = new URLSearchParams(location.search).get('board');
+const side = $('#side'), say = (words) => { $('#say').textContent = words; };
+const MOST = 220; // km/h, the end of every wind scale
+const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const compass = (d) => POINTS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+const VIEWS = [['overview', 'Overview'], ['top', 'From above'], ['street', 'From the road'], ['close', 'Close up'], ['side', 'Side on']];
+const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', false], ['sizes', 'Board sizes', true], ['fall', 'Where it could land', true], ['names', 'Street names', true]];
+
+/** Street names without the extra parts maps add. Same as in scene.js, which loads later. */
+const plain = (name) => name.replace(/\s*\(.*\)/, '').replace(/\s*-\s*/g, ' ');
+
+let board, street, wind, scene, choices, sample;
+// What the person has chosen. fromSet means they picked the direction themselves.
+const s = { storm: 'forecast', peak: 60, from: 0, fromSet: false, strength: 100, size: 'now', custom: null, supposed: 110 };
+let flow = null, effect = 1, outcome = null, run = null;
+
+/* ---------- The board as numbers ---------- */
+
+const sizeNow = () => s.size === 'licensed' ? choices.licensed : s.size === 'custom' ? s.custom : choices.now;
+function work() {
+  const size = sizeNow(), known = Boolean(choices.licensed);
+  const cert = known ? { ...choices.licensed, wind: board.certificate.design_wind_kmh } : { ...choices.now, wind: s.supposed };
+  const square = failureWind(size, cert, s.strength / 100); // when the wind hits it square on
+  const grip = push(street.facing, s.from), boost = Math.max(1, effect);
+  const towards = fallsTowards(street.facing, s.from), under = underneath(size, towards, street);
+  const share = load(s.peak * boost, square, street.facing, s.from);
+  outcome = {
+    size, cert, known, square, grip, boost, towards, under, share, fails: square / Math.sqrt(grip) / boost,
+    level: share >= 1 ? 'falls' : share >= 0.64 ? 'risk' : share >= 0.36 ? 'watch' : 'stands',
+  };
+  return outcome;
+}
+
+/* ---------- Wind around the buildings ---------- */
+
+const worker = new Worker(new URL('flow-worker.js', import.meta.url), { type: 'module' });
+const solved = new Map();
+let asked = null;
+function askFlow() {
+  const key = Math.round(s.from / 5) * 5 % 360;
+  if (solved.has(key)) { useFlow(solved.get(key)); return; }
+  if (asked !== null) { asked = key; return; } // one at a time, newest wins
+  asked = key;
+  worker.postMessage({ buildings: street.buildings.map(({ p, h }) => ({ p, h })), from: key });
+}
+worker.onmessage = ({ data }) => {
+  solved.set(data.from, data);
+  if (solved.size > 24) solved.delete(solved.keys().next().value);
+  const next = asked === data.from ? null : asked;
+  asked = null;
+  if (next === null) useFlow(data); else askFlow();
+};
+function useFlow(f) {
+  flow = f;
+  effect = atBoard(f, { ...sizeNow(), facing: street.facing });
+  scene.setFlow(f);
+  update();
+}
+
+/* ---------- Side panel ---------- */
+
+const WORDS = {
+  falls: ['wind_risk', 'Expected to fall'], risk: ['wind_risk', 'Close to its limit'],
+  watch: ['needs_technician', 'Worth watching'], stands: ['ok', 'Expected to stand'],
+};
+function verdict(o) {
+  const [state, words] = WORDS[o.level], at = Math.min(100, s.peak / MOST * 100), end = Math.min(100, o.fails / MOST * 100);
+  const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
+  const close = Math.abs(at - end) < 24;
+  return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${words}</span></p>
+    <p>${first} ${o.level === 'falls' ? `It gives way at about ${Math.round(o.fails)} km/h.` : ''}</p>
+    <div class="gauge" role="img" aria-label="Storm peak ${s.peak} km/h. Expected to fall at ${Math.round(o.fails)} km/h." style="--watch:${end * 0.6}%;--risk:${end * 0.8}%;--fall:${end}%">
+      <div class="track"></div><i style="left:${at}%"></i><span class="a" style="left:${Math.max(13, Math.min(87, at))}%">Peak ${s.peak}</span>
+      ${o.fails < MOST ? html`<span class="b" style="left:${Math.max(16, Math.min(84, end))}%">Falls at ${Math.round(o.fails)} km/h</span>` : html`<span class="b" style="left:auto;right:0;transform:none;color:var(--soft)">Beyond ${MOST} km/h</span>`}</div>
+    ${!o.known && html`<p class="note small">Nobody holds a stability certificate for this board, so its strength is unknown. Set what you suppose below.</p>`}`;
+}
+function streetWords() {
+  if (!flow) return 'Working out the wind between the buildings.';
+  const p = Math.round(Math.abs(effect - 1) * 100);
+  if (effect > 1.03) return `The buildings speed this wind up by ${p}% at the board. That is counted.`;
+  if (effect < 0.9) return `The buildings shelter the board by ${p}% from this side. We do not count on that, because gusts change direction.`;
+  return 'The buildings barely change the wind at the board from this side.';
+}
+function hits(o) {
+  const list = [];
+  for (const { road, depth } of o.under.roads) list.push(['route', `${road.name ? plain(road.name) : 'A small road'}, ${depth >= road.width * 0.95 ? 'its whole width' : `${Math.round(depth)} m of its ${Math.round(road.width)} m width`}`]);
+  const n = o.under.buildings.length;
+  if (n) list.push(['home', n === 1 ? `${o.under.buildings[0].name ?? 'A building'}, ${metres(o.under.buildings[0].h)} tall` : `${n} buildings`]);
+  if (o.under.stops.length) list.push(['person', 'A bus stop']);
+  if (!list.length) list.push(['map', 'Open ground beside the road']);
+  return list;
+}
+const facts = (o) => [
+  ['Width', metres(o.size.width)], ['Height', metres(o.size.height)], ['Gap below', metres(o.size.gap)],
+  ['Top of the board', metres(o.size.gap + o.size.height)], ['Area', `${Math.round(o.size.width * o.size.height)} sq m`],
+  o.known && ['Licensed size', bySize(o.cert.width, o.cert.height)], o.known && ['Certified for', `${o.cert.wind} km/h`],
+  o.known && ['Load against its licence', `${(tipping(o.size.width, o.size.height, o.size.gap) / tipping(o.cert.width, o.cert.height, o.cert.gap)).toFixed(1)} times`],
+  ['Faces', `${compass(street.facing)}, assumed`],
+].filter(Boolean);
+
+function drawSide(list) {
+  const forecast = wind.risks[board.id];
+  const storms = [
+    ...(wind.mode === 'forecast' && forecast?.gust ? [{ id: 'forecast', name: 'Forecast', gust: forecast.gust, about: 'Peak in the next two days' }] : []),
+    ...wind.storms,
+  ];
+  side.innerHTML = String(html`
+    <div class="homeward"><a href="/corporation/#board-${encodeURIComponent(board.id)}">${raw(icon('back', 20))}Dashboard</a>
+      <label class="sr" for="which">Board</label><select id="which">${list.map((b) => html`<option value="${b.id}" ${b.id === board.id ? raw('selected') : ''}>${b.id}, ${b.street ?? b.zone_name}</option>`)}</select></div>
+    <section class="stack" style="--gap:6px"><h1>${board.street ?? 'Unregistered board'}</h1>
+      <p class="soft">${board.id}, ${board.zone_name}</p><p class="row small" style="--gap:8px"><span class="soft">On record</span>${stateTag(board.state)}</p>
+      ${sample && html`<p class="soft small">This is a made up board on a real street.</p>`}</section>
+    <section class="verdict" data-verdict aria-label="Result"></section>
+    <section><h2>Storm</h2>
+      <div class="storms" role="radiogroup" aria-label="Storm" style="margin-top:10px">${storms.map((x) => html`<label><input type="radio" name="storm" value="${x.id}" data-gust="${x.gust}"><span>${x.name}</span><small>${x.gust} km/h</small></label>`)}</div>
+      <label class="slide" for="peak"><span>Strongest gust</span><span class="num" data-peak></span></label>
+      <input type="range" id="peak" min="20" max="${MOST}" step="1">
+      <div class="dial">${dial()}<div class="stack" style="--gap:4px"><p class="strong" data-from></p>
+        <button class="btn plain" style="margin-left:-12px" data-worst>Use the worst side</button></div></div>
+      <p class="soft small" style="margin-top:10px" data-street></p></section>
+    <section><h2>The board</h2>
+      <div class="seg" role="group" aria-label="Size to test">${[['now', choices.measured ? 'Measured' : choices.licensed ? 'On record' : 'Example'], choices.measured && choices.licensed && ['licensed', 'Licensed'], ['custom', 'Try a size']].filter(Boolean).map(([id, words]) => html`<button type="button" data-size="${id}" aria-pressed="${s.size === id}">${words}</button>`)}</div>
+      <div data-custom></div>
+      <dl class="facts" data-facts></dl>
+      ${choices.licensed ? html`<label class="slide" for="strength"><span>Strength left in the base</span><span class="num" data-strength></span></label>
+        <input type="range" id="strength" min="30" max="100" step="5" value="${s.strength}"><p class="hint">Rust and cracks lower it. Only an engineer can measure it.</p>`
+      : html`<label class="slide" for="supposed"><span>Suppose it was built for</span><span class="num" data-supposed></span></label>
+        <input type="range" id="supposed" min="50" max="200" step="5" value="${s.supposed}">`}</section>
+    <section><h2>If it falls</h2><p class="soft" style="margin-top:4px" data-reach></p><ul class="hits" data-hits></ul></section>
+    <section><details><summary>How this is worked out${raw(icon('next', 18))}</summary>
+      <p>Wind pushes on a board with a force that grows with the square of its speed. The load on the base is that force times the height of the board's middle. The certificate tells us one load the base can take, so we can find the wind speed that gives the same load for the board as it is.</p>
+      <p>The wind between the buildings is solved in 3 m boxes with the Röckle method, used in city wind research. It shows average wind, not single gusts.</p>
+      <p>What is real and what is not:</p>
+      <ul><li>Building outlines, roads and bridges are from OpenStreetMap.</li>
+        <li>${heightWords()}</li>
+        <li>Flyover heights and the way the board faces are assumed.</li>
+        <li>Cars are only there for scale. Only mapped trees are shown.</li></ul>
+      <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
+    <section class="run"><button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
+
+  $('#which').onchange = (e) => { location.search = `?board=${encodeURIComponent(e.target.value)}`; };
+  for (const r of $$('[name=storm]')) r.onchange = () => { s.storm = r.value; s.peak = Number(r.dataset.gust); if (!s.fromSet) s.from = usualFrom(); changed(); askFlow(); };
+  $('#peak').oninput = (e) => { s.peak = Number(e.target.value); s.storm = null; changed(); };
+  $('#strength')?.addEventListener('input', (e) => { s.strength = Number(e.target.value); changed(); });
+  $('#supposed')?.addEventListener('input', (e) => { s.supposed = Number(e.target.value); changed(); });
+  for (const b of $$('[data-size]')) b.onclick = () => { s.size = b.dataset.size; s.custom ??= { ...choices.now }; resized(); };
+  $('[data-worst]').onclick = () => { s.fromSet = true; s.from = worstFrom(); changed(); askFlow(); };
+  $('[data-run]').onclick = start;
+  turnable($('[data-dial]'));
+}
+const heightWords = () => {
+  const n = street.buildings.length, sat = street.buildings.filter((b) => b.from === 'satellite').length, guess = street.buildings.filter((b) => b.from === 'guess').length;
+  return `${sat} of ${n} building heights are measured from satellite images taken in 2023. ${guess ? `${guess} ${guess === 1 ? 'is an estimate' : 'are estimates'}.` : ''}`;
+};
+/** The forecast knows where the wind comes from. For other storms we show the worst side. */
+/** Straight at the front or the back, whichever would throw the board further onto the road. */
+function worstFrom() {
+  const harm = (from) => {
+    const u = underneath(sizeNow(), fallsTowards(street.facing, from), street);
+    return u.roads.reduce((sum, r) => sum + r.depth * r.road.width, 0) + u.stops.length * 200;
+  };
+  const back = (street.facing + 180) % 360;
+  return harm(back) > harm(street.facing) ? back : street.facing;
+}
+const usualFrom = () => s.storm === 'forecast' && wind.peak?.from !== null && wind.peak ? wind.peak.from : worstFrom();
+
+function drawCustom() {
+  const box = $('[data-custom]');
+  if (s.size !== 'custom') { box.replaceChildren(); return; }
+  box.innerHTML = String([['width', 'Width', 3, 20], ['height', 'Height', 2, 14], ['gap', 'Gap below', 1, 9]].map(([key, words, least, most]) => html`
+    <label class="slide" for="c-${key}"><span>${words}</span><span class="num" data-c="${key}">${metres(s.custom[key])}</span></label>
+    <input type="range" id="c-${key}" min="${least}" max="${most}" step="0.1" value="${s.custom[key]}">`).join(''));
+  for (const input of $$('input', box)) input.oninput = () => {
+    const key = input.id.slice(2);
+    s.custom = { ...s.custom, [key]: Number(input.value) };
+    $(`[data-c=${key}]`).textContent = metres(s.custom[key]);
+    resized(false);
+  };
+}
+
+/* ---------- Wind direction dial ---------- */
+
+function dial() {
+  return html`<svg viewBox="-56 -56 112 112" data-dial role="slider" tabindex="0" aria-label="Wind comes from" aria-valuemin="0" aria-valuemax="359">
+    <circle r="54" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+    ${['N', 'E', 'S', 'W'].map((l, i) => html`<text x="${[0, 43, 0, -43][i]}" y="${[-39, 5, 48, 5][i]}" text-anchor="middle" font-size="14" font-weight="600" fill="var(--soft)">${l}</text>`)}
+    <g data-plate><rect x="-17" y="-2.5" width="34" height="5" rx="1.5" fill="var(--orange)" stroke="var(--ink)"/><path d="M0 -3v-5" stroke="var(--ink)" stroke-width="2"/></g>
+    <g data-arrow><path d="M0 -52V-18M-8 -27L0 -16L8 -27" fill="none" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+}
+function turnable(svg) {
+  const set = (d) => { s.fromSet = true; s.from = (Math.round(d / 5) * 5 + 360) % 360; changed(); askFlow(); };
+  const follow = (e) => { const r = svg.getBoundingClientRect(); set(Math.atan2(e.clientX - r.left - r.width / 2, -(e.clientY - r.top - r.height / 2)) * 180 / Math.PI); };
+  svg.onpointerdown = (e) => { svg.setPointerCapture(e.pointerId); follow(e); };
+  svg.onpointermove = (e) => { if (svg.hasPointerCapture(e.pointerId)) follow(e); };
+  svg.onkeydown = (e) => { const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[e.key]; if (by) { e.preventDefault(); set(s.from + by); } };
+}
+
+/* ---------- Keeping everything in step ---------- */
+
+/** Something that decides the result changed. A finished run no longer fits, so put the board back up. */
+function changed() { if (run) stop(); update(); }
+function resized(redraw = true) {
+  if (run) stop();
+  scene.setSize(sizeNow(), choices.licensed);
+  if (flow) { effect = atBoard(flow, { ...sizeNow(), facing: street.facing }); }
+  scene.refreshShadows();
+  for (const b of $$('[data-size]')) b.setAttribute('aria-pressed', b.dataset.size === s.size);
+  if (redraw) drawCustom();
+  update();
+}
+function update() {
+  const o = work();
+  scene.setFall(o.towards); scene.setDanger(o.share); if (!run) scene.setWind(s.peak);
+  $('[data-verdict]').innerHTML = String(verdict(o));
+  $('[data-peak]').textContent = `${s.peak} km/h`;
+  $('#peak').value = s.peak;
+  for (const r of $$('[name=storm]')) r.checked = r.value === s.storm;
+  $('[data-from]').textContent = `From the ${compass(s.from)}`;
+  const d = $('[data-dial]');
+  d.setAttribute('aria-valuenow', s.from); d.setAttribute('aria-valuetext', compass(s.from));
+  $('[data-arrow]').setAttribute('transform', `rotate(${s.from})`); $('[data-plate]').setAttribute('transform', `rotate(${street.facing})`);
+  $('[data-street]').textContent = streetWords();
+  $('[data-facts]').innerHTML = String(html`${facts(o).map(([k, v]) => html`<div><dt>${k}</dt><dd class="num">${v}</dd></div>`)}`);
+  if ($('[data-strength]')) $('[data-strength]').textContent = `${s.strength}%`;
+  if ($('[data-supposed]')) $('[data-supposed]').textContent = `${s.supposed} km/h`;
+  $('[data-reach]').textContent = `It would fall to the ${compass(o.towards)} and reach ${metres(o.size.gap + o.size.height)}. On that ground:`;
+  $('[data-hits]').innerHTML = String(html`${hits(o).map(([i, words]) => html`<li>${raw(icon(i, 22))}<span>${words}</span></li>`)}`);
+  for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${bySize(o.size.width, o.size.height)}`, licence: o.known ? `Licensed ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
+}
+
+/* ---------- The run ---------- */
+
+function start() {
+  stop();
+  const o = outcome;
+  run = { ...plan({ peak: s.peak, fails: o.square / o.boost, facing: street.facing, from: s.from, length: o.size.gap + o.size.height, stopAt: o.under.stopAt }), t: 0, playing: true, pace: 1, told: '' };
+  const box = $('#player');
+  box.hidden = false;
+  box.innerHTML = String(html`<div class="now"><b class="num" data-now></b><b class="num" data-load></b><span class="said" data-said></span></div>
+    <div class="bar"><button class="icon-btn" data-play aria-label="Pause"></button>
+      <label class="sr" for="time">Moment in the storm</label><input type="range" id="time" min="0" max="${run.seconds.toFixed(2)}" step="0.02" value="0">
+      <button class="pace" data-pace aria-label="Speed"></button><button class="icon-btn" data-close aria-label="Close the replay">${raw(icon('close', 22))}</button></div>`);
+  $('[data-play]', box).onclick = () => { if (run.t >= run.seconds) run.t = 0; run.playing = !run.playing; };
+  $('#time').oninput = (e) => { run.playing = false; run.t = Number(e.target.value); };
+  $('[data-pace]', box).onclick = () => { run.pace = { 1: 0.5, 0.5: 0.2, 0.2: 1 }[run.pace]; };
+  $('[data-close]', box).onclick = () => { stop(); $('[data-run]').focus(); };
+  $('[data-run] span').textContent = 'Run it again';
+  // Move closer, unless the person has already chosen where to stand.
+  if ($('[data-view=overview]').getAttribute('aria-pressed') === 'true') scene.look('fall', 1.6);
+  if (matchMedia('(max-width:899px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
+}
+function stop() {
+  run = null;
+  $('#player').hidden = true;
+  if ($('[data-run] span')) $('[data-run] span').textContent = 'Run the storm';
+  scene.setTilt(0); scene.setWind(s.peak); scene.setDanger(outcome?.share ?? 0);
+}
+const PLAY = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+const PAUSE = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+function tick(dt) {
+  if (!run) return;
+  if (run.playing) { run.t = Math.min(run.seconds, run.t + dt * run.pace); if (run.t >= run.seconds) run.playing = false; }
+  const now = run.at(run.t), broke = run.brokeAt !== null && run.t >= run.brokeAt, down = run.landedAt !== null && run.t >= run.landedAt;
+  scene.setTilt(now.angle); scene.setWind(now.wind); scene.setDanger(now.load);
+  const box = $('#player');
+  $('[data-now]', box).innerHTML = `${Math.round(now.wind)} <small>km/h</small>`;
+  $('[data-load]', box).innerHTML = `${Math.round(now.load * 100)}% <small>of its limit</small>`;
+  const where = outcome.under.buildings.length && outcome.under.stopAt < 1.5 ? 'It comes to rest on a building' : outcome.under.roads.length ? `It lands on ${outcome.under.roads[0].road.name ? plain(outcome.under.roads[0].road.name) : 'the road'}` : 'It lands beside the road';
+  const words = down ? where : broke ? `The base gives way at ${Math.round(run.at(run.brokeAt).wind)} km/h` : run.t >= run.seconds ? 'The board stands through the peak' : now.load >= 0.64 ? 'Close to its limit' : 'The wind is rising';
+  const said = $('[data-said]', box);
+  if (said.textContent !== words) { said.textContent = words; said.classList.toggle('bad', broke || now.load >= 0.64); if (broke || run.t >= run.seconds) say(words); }
+  if (document.activeElement !== $('#time') || run.playing) $('#time').value = run.t;
+  const play = $('[data-play]', box), look = run.playing ? 'Pause' : run.t >= run.seconds ? 'Play again' : 'Play';
+  if (play.getAttribute('aria-label') !== look) { play.setAttribute('aria-label', look); play.innerHTML = run.playing ? PAUSE : PLAY; }
+  if (!play.innerHTML) play.innerHTML = PAUSE;
+  $('[data-pace]', box).textContent = { 1: '1x', 0.5: '½x', 0.2: '⅕x' }[run.pace];
+}
+
+/* ---------- Labels and tools over the street ---------- */
+
+const marks = {};
+for (const name of ['width', 'height', 'gap', 'top', 'licence', 'all']) { marks[name] = Object.assign(document.createElement('span'), { className: `mark of-${name}` }); $('#marks').append(marks[name]); }
+let pickedAt = null;
+function follow() {
+  const far = scene.boardPixels < 150;
+  for (const [name, el] of Object.entries(marks)) {
+    // From far away one label says it all.
+    const spot = scene.sizesShown && (name === 'all') === far && scene.boardSpot(far ? 'width' : name);
+    el.hidden = !spot;
+    if (spot) el.style.transform = `translate(${spot[0].toFixed(1)}px,${spot[1].toFixed(1)}px) translate(${{ width: '-50%,-110%', all: '-50%,-120%', top: '-105%,-50%', licence: '-100%,-115%' }[name] ?? '6px,-50%'})`;
+  }
+  $('#north svg').style.transform = `rotate(${scene.bearing}deg)`;
+  if (pickedAt) {
+    const spot = scene.onScreen(pickedAt), tip = $('#tip');
+    tip.hidden = !spot;
+    if (spot) {
+      const w = tip.offsetWidth, room = $('#scene').clientWidth;
+      tip.style.transform = `translate(${Math.max(8, Math.min(room - w - 8, spot[0] - w / 2)).toFixed(1)}px,${Math.max(8, spot[1] - tip.offsetHeight - 10).toFixed(1)}px)`;
+    }
+  }
+}
+/** Sizes of whatever the person tapped. */
+function picked(thing, where) {
+  pickedAt = thing && thing.type !== 'board' ? where : null;
+  $('#tip').hidden = !pickedAt;
+  if (!pickedAt) return;
+  const from = { satellite: 'Height from satellite images', map: 'Height from the map', floors: 'Height from its number of floors', guess: 'Height is an estimate' };
+  $('#tip').innerHTML = String(thing.type === 'building'
+    ? html`<p class="strong">${thing.name ?? 'Building'}</p><p>${thing.length.toFixed(0)} × ${thing.width.toFixed(0)} m, ${thing.height.toFixed(1)} m tall</p><p class="soft small">${from[thing.source]}</p>`
+    : html`<p class="strong">${thing.name}${thing.built ? '' : ', being built'}</p><p>${thing.width.toFixed(1)} m wide, about ${thing.height.toFixed(1)} m up</p><p class="soft small">Height is an estimate</p>`);
+}
+function drawTools() {
+  $('#views').innerHTML = String(html`${VIEWS.map(([id, words], i) => html`<button type="button" data-view="${id}" aria-pressed="${i === 0}">${words}</button>`)}`);
+  for (const b of $$('[data-view]')) b.onclick = () => { scene.look(b.dataset.view); for (const o of $$('[data-view]')) o.setAttribute('aria-pressed', o === b); };
+  $('#scene').addEventListener('pointerdown', () => { for (const o of $$('[data-view]')) o.setAttribute('aria-pressed', 'false'); }, true);
+  $('#scene').addEventListener('wheel', () => { for (const o of $$('[data-view]')) o.setAttribute('aria-pressed', 'false'); }, { passive: true });
+  $('#north').innerHTML = '<svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30"><path d="M15 3l5 12H10z" fill="#cf1020"/><path d="M15 27l5-12H10z" fill="#b9ab90"/></svg>';
+  $('#closer').innerHTML = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M11 4v14M4 11h14"/></svg>';
+  $('#away').innerHTML = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 11h14"/></svg>';
+  $('.layers summary').innerHTML = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg>';
+  $('#north').onclick = () => scene.north(); $('#closer').onclick = () => scene.moveBy({ zoom: 0.7 }); $('#away').onclick = () => scene.moveBy({ zoom: 1.4 });
+  $('#layers').innerHTML = String(html`${LAYERS.map(([id, words, on]) => html`<label><input type="checkbox" value="${id}" ${on ? raw('checked') : ''}>${words}</label>${id === 'speeds' && html`<div class="ramp"><i></i><span><span>Calm</span><span>Fast</span></span></div>`}`)}`);
+  for (const c of $$('#layers input')) c.onchange = () => scene.show(c.value, c.checked);
+  document.addEventListener('pointerdown', (e) => { const l = $('.layers'); if (l.open && !l.contains(e.target)) l.open = false; });
+  $('#views').hidden = $('#tools').hidden = false;
+}
+
+/* ---------- Start ---------- */
+
+function sorry(words, again = true) {
+  $('#cover').innerHTML = String(html`${raw(icon('alert', 32))}<p style="max-width:34ch">${words}</p>${again && html`<button class="btn small" onclick="location.reload()">Try again</button>`}<a href="/corporation/">Back to the dashboard</a>`);
+  side.replaceChildren();
+}
+async function begin() {
+  let list;
+  try {
+    list = await api('/boards');
+    const id = wanted ?? 'TEY 0142';
+    [board, wind] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind')]);
+    street = await api(`/boards/${encodeURIComponent(id)}/street`);
+  } catch (e) { sorry(e.message); return; }
+  const m = board.measured, c = board.certificate;
+  const licensed = c && { width: c.width_m, height: c.height_m, gap: c.clear_m };
+  const measured = m && { width: m.width_m.value, height: m.height_m.value, gap: m.clear_m.value };
+  choices = { licensed, measured: Boolean(measured), now: measured ?? licensed ?? { width: 6, height: 3, gap: 3 } };
+  sample = Boolean(board.sample);
+  document.title = `${board.id}, street simulation`;
+  await document.fonts.load('600 40px "Anek Latin"').catch(() => {}); // street names are drawn with it
+  try {
+    const { createScene } = await import('./scene.js');
+    scene = createScene($('#scene'), { street, board, onPick: picked });
+  } catch (e) {
+    console.error(e);
+    sorry('This browser cannot show 3D. Try a current version of Chrome, Edge, Firefox or Safari.', false);
+    return;
+  }
+  window.sim = { scene, s, get run() { return run; }, get outcome() { return outcome; } }; // for tests
+  if (wind.mode === 'practice') { s.storm = wind.storm; s.peak = wind.peak.gust; } else if (wind.risks[board.id]?.gust) s.peak = wind.risks[board.id].gust;
+  else { s.storm = 'vardah'; s.peak = wind.storms.find((x) => x.id === 'vardah').gust; }
+  s.from = Math.round(usualFrom());
+  scene.setSize(sizeNow(), licensed);
+  drawSide(list);
+  drawTools();
+  update();
+  askFlow();
+  scene.look('overview', 0);
+  scene.onFrame((dt) => { tick(dt); follow(); });
+  scene.start();
+  $('#cover').style.opacity = 0;
+  setTimeout(() => { $('#cover').hidden = true; }, 300);
+}
+begin();

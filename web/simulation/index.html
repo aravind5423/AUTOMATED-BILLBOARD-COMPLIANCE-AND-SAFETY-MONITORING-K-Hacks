@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Street simulation</title>
+<link rel="stylesheet" href="/shared/app.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main class="sim">
+  <section class="stage" aria-label="Street">
+    <div id="scene"></div>
+    <div id="marks" aria-hidden="true"></div>
+    <div id="cover" class="cover"><span class="wait" aria-hidden="true"></span><p>Building the street</p></div>
+    <div class="views" id="views" role="group" aria-label="Jump to a view" hidden></div>
+    <div class="tools" id="tools" hidden>
+      <button class="icon-btn" id="north" aria-label="Turn north up"></button>
+      <button class="icon-btn" id="closer" aria-label="Zoom in"></button>
+      <button class="icon-btn" id="away" aria-label="Zoom out"></button>
+      <details class="layers"><summary class="icon-btn" aria-label="What to show"></summary><div class="card" id="layers"></div></details>
+    </div>
+    <div class="tip card" id="tip" role="status" hidden></div>
+    <div class="player card" id="player" hidden></div>
+    <p class="credit">Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Heights: <a href="https://sites.research.google/gr/open-buildings/temporal" target="_blank" rel="noopener">Google Open Buildings</a></p>
+  </section>
+  <aside id="side" aria-label="Board and storm"><div class="bone" style="--h:48px"></div><div class="bone" style="--h:160px"></div><div class="bone" style="--h:240px"></div></aside>
+</main>
+<p class="sr" id="say" aria-live="assertive"></p>
+<script type="module" src="app.js"></script>
+</body>
+</html>
