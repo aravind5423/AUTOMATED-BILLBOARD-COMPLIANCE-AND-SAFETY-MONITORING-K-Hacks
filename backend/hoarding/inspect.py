@@ -2,12 +2,12 @@
 
 Everything that changes a board goes through here, so its log is always complete.
 """
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
 from pydantic import BaseModel, Field
 
-from . import fees, physics, rules
+from . import compare, fees, physics, rules
 from .chennai import IST, locate
 from .match import Match, Outcome, match
 from .measure import Measurement, MeasureRequest, measure
@@ -346,12 +346,56 @@ def notice_info(board: dict) -> dict:
             "can_draft_notice": bool(licensed and not board["notice_at"] and board["state"] == State.BREAKS_RULE)}
 
 
-def decide(store: Store, board_id: str, action: Decision, note: str, received_on: date | None = None) -> dict:
+def approve_reference(store: Store, photos: Photos, board_id: str, r: compare.Reference) -> dict:
+    """An officer selects the original view. New reports never replace it."""
+    if store.board(board_id) is None:
+        raise KeyError(board_id)
+    if store.reference(board_id):
+        raise ValueError("A reference photo is already saved for this board")
+    compare.read_photo(photos.path(r.photo_id))
+    photos.blur_people(r.photo_id)
+    # Reject an unusable reference now, while the officer can still choose another view.
+    image = compare.read_photo(photos.path(r.photo_id))
+    compare.align(image, image, r.corners)
+    with store.transaction():
+        if store.reference(board_id) or store.board(board_id)["state"] == "removed":
+            raise ValueError("This board already has a reference or was taken down. Refresh the board")
+        store.add_reference(board_id, r.model_dump(mode="json"))
+        store.add_log(board_id, "Officer", "Reference photo approved for site checks")
+    return store.reference(board_id)
+
+
+def check_removal(store: Store, photos: Photos, board_id: str, content: bytes) -> dict:
+    board = store.board(board_id)
+    if board is None:
+        raise KeyError(board_id)
+    reference = store.reference(board_id)
+    if not board["notice_at"] or not reference:
+        raise ValueError("Open a notice and approve a photo of the board before checking removal")
+    before = compare.read_photo(photos.path(reference["photo_id"]))
+    photo = photos.add(content)
+    photos.blur_people(photo.id)
+    after = compare.read_photo(photos.path(photo.id))
+    result = compare.removal(compare.align(before, after, reference["corners"]))
+    data = result | {"before_id": reference["photo_id"], "photo_id": photo.id}
+    key = store.add_removal_check(board_id, board["notice_at"], data)
+    return data | {"proof_id": key}
+
+
+def decide(store: Store, board_id: str, action: Decision, note: str, received_on: date | None = None,
+           proof_id: str | None = None, confirmed: bool = False, photos: Photos | None = None) -> dict:
     """Record what an officer decided, including any change to a running notice."""
     with store.transaction():
         board = store.board(board_id)
         if board is None:
             raise KeyError(board_id)
+        if action is Decision.REMOVED:
+            proof = store.pending_removal(proof_id, board_id, board["notice_at"]) if proof_id and confirmed else None
+            if not proof or not photos or not all(photos.path(proof[k]) for k in ("before_id", "photo_id")):
+                raise ValueError("Check both photos and confirm removal for this notice first")
+            store.confirm_removal(proof_id)
+        elif proof_id or confirmed:
+            raise ValueError("Only confirm a photo when verifying removal")
         _apply_decision(store, board, action, note, received_on)
         return store.board(board_id)
 
@@ -370,7 +414,7 @@ def _apply_decision(store: Store, board: dict, action: Decision, note: str, rece
             raise ValueError("A notice is already open for this board")
         if board["state"] in ("closed", "removed"):
             raise ValueError("This board is already closed")
-        store.update_board(board_id, notice_at=now())
+        store.update_board(board_id, notice_at=datetime.now(timezone.utc).isoformat())
         store.add_log(board_id, "Officer", "Notice sent. Waiting for proof of delivery")
     elif action is Decision.NOTICE_RECEIVED:
         if not board["notice_at"] or board["notice_received_on"]:
@@ -382,7 +426,7 @@ def _apply_decision(store: Store, board: dict, action: Decision, note: str, rece
         store.add_log(board_id, "Officer", f"Notice received on {received_on:%d %b %Y}")
     elif action is Decision.REMOVED:
         store.update_board(board_id, state="removed", state_why="Taken down", notice_at=None, notice_received_on=None)
-        store.add_log(board_id, "Officer", "Marked as taken down")
+        store.add_log(board_id, "Officer", "Removal confirmed after comparing site photos")
     else:
         # Closing a board nobody registered does not make it registered, so it is not "ok".
         state = State.OK.value if board["registered"] else "closed"
@@ -450,6 +494,7 @@ def details(store: Store, board_id: str) -> dict:
     fails = failure_wind_of(store, board)
     visits = store.visits(board_id)
     return board | notice_info(board) | {
+        "reference": store.reference(board_id), "removals": store.removals(board_id),
         "urgent": is_urgent(store, board), "measured": size, "failure_wind_kmh": round(fails) if fails else None,
         "fall_depth_m": round(gap + h, 1) if w else None,
         "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if too_big else None,

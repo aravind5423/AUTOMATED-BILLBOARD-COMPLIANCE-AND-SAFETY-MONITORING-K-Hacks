@@ -294,7 +294,10 @@ Anyone at the dashboard can explore it, so the camera is a feature in its own ri
 The PDF uses the photo, measurements and flagged clauses from one visit or report. Missing
 evidence stays visible. An officer checks the draft and handles service outside the app.
 Recording dispatch leaves the deadline blank until an officer records the date of receipt.
-Proof of removal still needs a way to compare a new site photo with the original.
+An officer marks the four corners on a reference photo. Removal checks match the street outside
+those corners and look for a change inside them. A surviving outline or a poor match blocks
+closure. The officer must still confirm that the board is gone. A check is valid for one day
+and only for that board and notice. Confirmed photos stay with the case.
 
 ## Order of work
 
@@ -446,3 +449,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | City map built. Gate B passes in a browser: pick a board on the map, see wind hit it on its own street |
 | 17 Dec 2026 | Step 16 started. Officers can download a PDF draft and track the reply period from receipt |
 | 17 Dec 2026 | Match landmarks outside the board with OpenCV for offline use without downloading model weights |
+| 17 Dec 2026 | The API requires a matched site photo and officer confirmation before recording removal |

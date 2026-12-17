@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL,
   at TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_references (
+  board_id TEXT PRIMARY KEY, at TEXT NOT NULL, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS removal_checks (
+  id TEXT PRIMARY KEY, board_id TEXT NOT NULL, notice_at TEXT NOT NULL,
+  at TEXT NOT NULL, confirmed_at TEXT, data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS removal_history ON removal_checks(board_id, confirmed_at);
 """
 JSON_COLUMNS = {"certificate", "request", "result", "reasons", "data"}
 # Letters and digits that are hard to mix up when read aloud.
@@ -115,6 +123,41 @@ class Store:
         start = f"{zone_code} U"
         used = [int(b["id"][len(start):]) for b in self.boards() if b["id"].startswith(start)]
         return f"{start}{max(used, default=0) + 1:03d}"
+
+    # Retain approved photos even when a later report changes the board's latest photo.
+    def reference(self, board_id: str) -> dict | None:
+        rows = self._rows("SELECT at, data FROM site_references WHERE board_id = ?", board_id)
+        return rows[0]["data"] | {"at": rows[0]["at"]} if rows else None
+
+    def add_reference(self, board_id: str, data: dict) -> None:
+        self._insert("site_references", board_id=board_id, at=now(), data=data)
+
+    def add_removal_check(self, board_id: str, notice_at: str, data: dict) -> str:
+        key = secrets.token_urlsafe(24)
+        self._insert("removal_checks", id=key, board_id=board_id, notice_at=notice_at, at=now(), data=data)
+        return key
+
+    def pending_removal(self, key: str, board_id: str, notice_at: str) -> dict | None:
+        rows = self._rows("SELECT data FROM removal_checks WHERE id = ? AND board_id = ? AND notice_at = ? "
+                          "AND confirmed_at IS NULL AND datetime(at) > datetime('now', '-1 day')",
+                          key, board_id, notice_at)
+        return rows[0]["data"] if rows else None
+
+    def confirm_removal(self, key: str) -> None:
+        with self.transaction():
+            self._db.execute("UPDATE removal_checks SET confirmed_at = ? WHERE id = ?", (now(), key))
+
+    def removals(self, board_id: str) -> list[dict]:
+        return [row["data"] | {"at": row["confirmed_at"]} for row in self._rows(
+            "SELECT data, confirmed_at FROM removal_checks WHERE board_id = ? AND confirmed_at IS NOT NULL "
+            "ORDER BY confirmed_at DESC", board_id)]
+
+    def evidence_photos(self) -> set[str]:
+        with self.transaction():
+            self._db.execute("DELETE FROM removal_checks WHERE confirmed_at IS NULL "
+                             "AND datetime(at) <= datetime('now', '-1 day')")
+            return {r["data"]["photo_id"] for r in self._rows(
+                "SELECT data FROM site_references UNION ALL SELECT data FROM removal_checks")}
 
     # Checks and reports
     def add_check(self, board_id: str | None, request: dict, result: dict) -> str:

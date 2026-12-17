@@ -12,15 +12,16 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
-from . import fees, inspect, notice, physics, rules, sample
+from . import compare, fees, inspect, notice, physics, rules, sample
 from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
-from .photos import Photo, Photos
+from .photos import MAX_BYTES, Photo, Photos
 from .store import Store
 from .streets import NoStreet, Streets
 from .tiles import Tiles
@@ -52,6 +53,8 @@ class DecisionRequest(BaseModel):
     action: inspect.Decision
     note: str = Field(default="", max_length=1000)
     received_on: date | None = None
+    proof_id: str | None = Field(default=None, max_length=64)
+    confirmed: StrictBool = False
 
 
 class PracticeRequest(BaseModel):
@@ -75,8 +78,8 @@ def create_app(data: Path | None = None) -> FastAPI:
     data.mkdir(parents=True, exist_ok=True)
     store, photos = Store(data / "register.db"), Photos(data / "photos")
     sample.fill(store)
-    photos.forget_unused({b["photo"] for b in store.boards()}
-                         | {r["photo"] for b in store.boards() for r in inspect.details(store, b["id"])["reports"]}
+    photos.forget_unused(store.evidence_photos() | {b["photo"] for b in store.boards()}
+                         | {r["request"]["photo_id"] for b in store.boards() for r in store.reports(b["id"])}
                          | {v["data"]["photo_id"] for b in store.boards() for v in store.visits(b["id"])})
     recent: dict[str, deque] = defaultdict(deque)
     watch, streets_near, tiles = Watch(store), Streets(data / "streets"), Tiles(data / "tiles")
@@ -105,11 +108,19 @@ def create_app(data: Path | None = None) -> FastAPI:
             raise HTTPException(404, f"{what} not found") from None
 
     # Shared by both phone apps
+    async def photo_bytes(request: Request) -> bytes:
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, "This photo is over 20 MB. Choose a smaller one")
+            data.extend(chunk)
+        return bytes(data)
+
     @app.post("/api/photos")
     async def add_photo(request: Request) -> Photo:
         """Send the photo file itself as the body."""
         try:
-            return photos.add(await request.body())
+            return photos.add(await photo_bytes(request))
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
@@ -219,10 +230,26 @@ def create_app(data: Path | None = None) -> FastAPI:
             "Cache-Control": "no-store",
         })
 
+    @app.post("/api/boards/{board_id}/reference")
+    def reference(board_id: str, r: compare.Reference) -> dict:
+        try:
+            return or_404(lambda: inspect.approve_reference(store, photos, board_id, r), "Board")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/boards/{board_id}/removal-check")
+    async def removal_check(board_id: str, request: Request) -> dict:
+        content = await photo_bytes(request)
+        try:
+            return await run_in_threadpool(or_404, lambda: inspect.check_removal(store, photos, board_id, content), "Board")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
     @app.post("/api/boards/{board_id}/decisions")
     def decide(board_id: str, r: DecisionRequest) -> dict:
         try:
-            or_404(lambda: inspect.decide(store, board_id, r.action, r.note, r.received_on), "Board")
+            or_404(lambda: inspect.decide(store, board_id, r.action, r.note, r.received_on,
+                                          r.proof_id, r.confirmed, photos), "Board")
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         return inspect.details(store, board_id)

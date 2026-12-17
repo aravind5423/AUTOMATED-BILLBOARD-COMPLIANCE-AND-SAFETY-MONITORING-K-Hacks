@@ -126,7 +126,8 @@ def test_notice_receipt_dates_and_rejected_changes(client):
     listed = next(b for b in client.get("/api/boards").json() if b["id"] == after["id"])
     assert listed["notice_due"] == after["notice_due"]
     assert record(received_on="2024-03-01").status_code == 422
-    closed = record(action="removed").json()
+    assert record(action="removed").status_code == 422
+    closed = record(action="no_action").json()
     assert closed["notice_at"] is closed["notice_received_on"] is closed["notice_due"] is None
 
 
