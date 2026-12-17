@@ -45,6 +45,10 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | City map with small 3D boards, risk areas in red, alert banner, practice storms | `web/corporation/map.js`, `wind.js` |
 | Background map of Chennai that works offline | `backend/hoarding/tiles.py` |
 | Street simulation: wind around real buildings, storms, the fall | `web/simulation/` |
+| Suggested limits and tests for any spot and every zone | `backend/hoarding/advice.py` |
+| Requests for a new board: checks, reports, answers | `backend/hoarding/permits.py` |
+| Public request page, with a map to choose the place | `web/request/` |
+| Request pings, request panel and area guide on the dashboard | `web/corporation/requests.js`, `areas.js` |
 | First wind tunnel on an invented street, with the Ghatkopar replay | `web/tunnel/` |
 
 ## The three interfaces
@@ -56,6 +60,10 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
   * Place: is a board registered here, and is the site allowed?
   * Health: torn, rusted, leaning or loose.
 * **Report.** One tap sends the result. The citizen can then follow its status.
+* **A compliant board reaches the corporation once.** The first time anyone finds it compliant, that
+  goes into the board's history. Later compliant checks only tell the person.
+* Compliant means registered, measured, within its licence and with no damage marked. A phone photo
+  never clears a board that a technician has found to break a rule.
 * If something is hanging loose, skip the check and say "Keep away and call 1913".
 * Faces and number plates are blurred where we can find them, as soon as a check is made.
 * A limit of 20 reports an hour from one connection discourages fakes.
@@ -83,9 +91,44 @@ A job is created when:
 * there is a tree flag or a lean
 * reports disagree
 
-### Placement requests, later
+### Requests for a new board, on a phone or desktop
 
-A business proposes a board. The rulebook and the simulation check it before it is built.
+Anyone can ask: an individual, an agency or another organisation.
+
+1. They move a map until the pin is on the place. A place on a road, on a building or in water is
+   turned down at once.
+2. The page shows what is allowed there and fills in a board that fits. Every change is checked
+   straight away against the same rules the officer uses.
+3. They send it and get a code. A blue ping appears on the corporation's map.
+4. The officer simulates the plan on its real street, with the suggested tests ready to pick, and
+   attaches the report.
+5. The officer grants it, refuses it or asks for changes. The applicant reads the answer and the
+   report with their code. A changed plan keeps its code and needs a new test.
+
+Granting needs a test of the current plan and a tick that the papers were checked. If the plan breaks
+a rule or fell in a test, the officer must also write why it is allowed. A granted board joins the
+register for three years (rule 323), so the next citizen check finds it.
+
+We do not send email or messages. The applicant comes back with the code, and the page says so.
+
+| Suggested value | Comes from | Kind |
+|---|---|---|
+| Largest width and height | Road width, rule 322(1) | Law |
+| Top at most 10 m | Rule 326(4) | Law |
+| Design wind 180 km/h | IS 875 Part 3, 50 m/s for Chennai | Standard |
+| Test gust, 125 to 130 km/h | Cyclone Vardah's 125 km/h, scaled by how windy the zone is | Record, scaled by us |
+| Strongest gust, its direction, heaviest hour of rain | Open Meteo history for the zone, 2017 to 2025 | Record |
+| Road width, direction to face, room to fall | The map around the spot | Map |
+| Gap of 2.5 m, supports by area, 40 kg per sq m | Our starting points | Assumption |
+
+The weather history comes in squares about 9 km wide, so the 15 zones share seven of them. It is
+worked out on a grid and smooths out the sharpest gusts: it gives 115 km/h for Vardah where 125 was
+recorded. That is why the test starts from the recorded figure.
+
+**Not built.** Uploading the certificate and the land owner's letter. The applicant says they have them
+and the officer confirms on paper.
+
+**Ideas for later.**
 Audience estimates can use WorldPop, which counts residents, not passers by. We judge fit from
 nearby schools, hospitals and places of worship. We do not predict how a community feels,
 because that means guessing at religion or caste.
@@ -145,6 +188,7 @@ maintenance here, so each screen must be quick to understand and hard to get wro
 | Not registered | `#1C1C1C` | Dashed ring |
 | Trees disturbed | `#48620F` | Leaf |
 | No problem found | `#17693B` | Circle with a tick |
+| New request | `#1F4FA3` | Panel with a plus |
 
 * Never put white text on the orange. Its contrast is about 3 to 1, too low to read outdoors.
   Roast on orange is 5.8 to 1.
@@ -387,7 +431,7 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 17 | `test`: real boards, offline run, full rehearsal | all | Three clean runs in a row | To do |
-| 18 | `feat(permits)`: placement requests | 17 | Only if everything else is done | To do |
+| 18 | `feat(permits)`: requests for a new board | 12 | A request is tested, answered and joins the register | Done. Brought forward on request |
 
 **Map references.** Before any map or simulation work, ask for visual references and wait for
 them. The map in steps 7 and 9 and the scene in steps 10 to 12 follow them.
@@ -408,7 +452,7 @@ them. The map in steps 7 and 9 and the scene in steps 10 to 12 follow them.
 | C. Corporation desktop | 7, 9, then 16 |
 | D. Simulation | 10, 11, 12 (can start once 3 is in) |
 
-If time runs short, drop from the bottom: 18, 15, 14, 13. Never drop a gate.
+If time runs short, drop from the bottom: 15, 13. Never drop a gate.
 
 ## Source tech
 
@@ -493,3 +537,5 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Tree reviews appear in Today, All boards and on the map. Officers compare the photos and record a decision |
 | 17 Dec 2026 | Added a repeatable local rehearsal with separate sample data for removal and greenery |
 | 17 Dec 2026 | Added surveyed supports, local hourly weather, traffic contacts, impact effects and printable scenario reports |
+| 17 Dec 2026 | A compliant board reaches the corporation only on its first check |
+| 17 Dec 2026 | Step 18 built: requests for a new board, suggested limits for every spot and zone, simulation reports sent back with the answer |

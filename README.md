@@ -30,13 +30,14 @@ uvicorn hoarding.server:app --reload
 |---|---|
 | http://localhost:8000 | Front page with links to everything |
 | http://localhost:8000/citizen/ | Citizen app, made for a phone |
+| http://localhost:8000/request/ | Ask for permission to put up a new board |
 | http://localhost:8000/technician/ | Technician app, made for a phone |
 | http://localhost:8000/corporation/ | Corporation dashboard, made for a desktop |
 | http://localhost:8000/simulation/ | Street simulation of any board |
 | http://localhost:8000/tunnel/ | Wind tunnel on an invented street, with the Ghatkopar replay |
 | http://localhost:8000/docs | API, with a form to try each call |
 
-The register starts with 18 made up boards, marked as samples. It is kept in `data/`. Delete
+The register starts with 18 made up boards and two made up requests, marked as samples. It is kept in `data/`. Delete
 that folder to start again.
 
 **On a real phone** the browser only shares its location over a secure link. Run
@@ -44,7 +45,7 @@ that folder to start again.
 sign in yet, so share that address only with your team and stop the tunnel afterwards.
 
 **Without internet** everything works except the live forecast, the street level part of the city map
-and the streets of boards outside the sample.
+and the streets of boards and requests outside the sample.
 
 Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
 
@@ -72,6 +73,19 @@ record supplies the structure. For a ground impact, select KOD 0057 and **Very s
 The report estimates motion up to the first modeled contact. Traffic is synthetic.
 The estimates support inspection planning and cannot certify safety or establish actual loss.
 See [the model and limitations](docs/PLAN.md#the-street-simulation).
+
+## Try a request for a new board
+
+1. Open [the request page](http://localhost:8000/request/), choose a place and send a plan. Keep the code.
+   The page suggests the largest board allowed there and checks every change as you type.
+2. On the dashboard a blue ping shows the request. Open it and choose **Simulate before granting**. The
+   suggested storms for that zone are ready to pick. Choose **Run the storm**, then **Attach to request**.
+3. Back in the request, choose **Grant permission**, **Ask for changes** or **Refuse**.
+4. Enter the code under **Follow a request you sent** to read the answer and the report.
+
+Two sample requests are waiting, and both work offline. NVADAP4 on 100 Feet Road follows the rules and
+stands. NPARKT7 at Panagal Park in T Nagar is too big, too high and falls in the cyclone test.
+**Area guide** on the dashboard lists suggested limits and tests for all 15 zones.
 
 ## Temporary demo controls
 
@@ -137,6 +151,8 @@ The comparison measures visible colour. It cannot establish why greenery disappe
 | `backend/hoarding/compare.py` | Match site photos, check removal and compare greenery |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/wind.py` | Forecast, alerts and practice storms |
+| `backend/hoarding/advice.py` | Suggested limits and tests for a spot or a zone |
+| `backend/hoarding/permits.py` | Requests for a new board, from sending to the answer |
 | `backend/hoarding/streets.py` | Real surroundings of a board |
 | `backend/hoarding/tiles.py` | Background map of Chennai |
 | `backend/hoarding/data/` | Stored map data, with sources and licences |
