@@ -135,7 +135,7 @@ maintenance here, so each screen must be quick to understand and hard to get wro
 |---|---|---|
 | Breaks a rule | `#A3102F` | Octagon with a cross |
 | Needs a technician | `#6E2A78` | Diamond with a mark |
-| Wind risk | `#1F4FA3` | Wind lines |
+| At risk in this wind | `#CF1020` | Wind lines |
 | Not registered | `#1C1C1C` | Dashed ring |
 | Trees disturbed | `#48620F` | Leaf |
 | No problem found | `#17693B` | Circle with a tick |

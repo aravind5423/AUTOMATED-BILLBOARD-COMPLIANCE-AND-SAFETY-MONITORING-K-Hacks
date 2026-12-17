@@ -55,7 +55,7 @@ export async function busy(button, words, task) {
 }
 
 export const STATES = {
-  breaks_rule: 'Breaks a rule', needs_technician: 'Needs a technician', wind_risk: 'Wind risk',
+  breaks_rule: 'Breaks a rule', needs_technician: 'Needs a technician', wind_risk: 'At risk in this wind',
   not_registered: 'Not registered', trees: 'Trees disturbed', ok: 'No problem found',
   unknown: 'Not checked', removed: 'Taken down', closed: 'Closed',
 };

@@ -8,7 +8,7 @@ from PIL import Image
 from hoarding.api import create_app
 from tests.test_measure import F35, H, W, photo
 
-HERE = {"lat": 13.0405, "lon": 80.2480}  # board TEY 0142, licensed at 12 x 6 m
+HERE = {"lat": 13.04037, "lon": 80.24735}  # board TEY 0142, licensed at 12 x 6 m
 NOWHERE = {"lat": 13.0600, "lon": 80.2300}
 
 
@@ -128,11 +128,11 @@ def test_reports_are_limited(client):
 def test_assess_still_joins_rules_physics_and_fees(client, oversized):
     body = client.post("/api/assess", json=oversized.model_dump(mode="json")).json()
     assert body["safety"]["failure_wind_kmh"] == 117.6 and body["fee_shortfall_rs"] == 378_000
-    assert body["simulate_url"] == "/simulation/?w=15.0&h=9.0&c=3.0&road=32.0&cert=12.0,6.0,3.0,180.0"
+    assert body["simulate_url"] == "/tunnel/?w=15.0&h=9.0&c=3.0&road=32.0&cert=12.0,6.0,3.0,180.0"
 
 
 def test_serves_the_wind_tunnel(client):
-    assert "Wind tunnel" in client.get("/simulation/").text
+    assert "Wind tunnel" in client.get("/tunnel/").text
 
 
 def test_streets_can_be_picked_by_hand(client):
@@ -143,7 +143,7 @@ def test_streets_can_be_picked_by_hand(client):
 
 def job_for(client, **check):
     """Report a board and return the job that this opens."""
-    body = {"lat": 13.0405, "lon": 80.2480, "problems": ["torn"]} | check
+    body = {"lat": 13.04037, "lon": 80.24735, "problems": ["torn"]} | check
     client.post("/api/reports", json={"check_id": client.post("/api/checks", json=body).json()["check_id"]})
     return client.get("/api/jobs").json()[0]["id"]
 
@@ -167,7 +167,7 @@ def test_no_fee_is_claimed_for_a_difference_within_the_margin(client):
 
 
 def test_officer_notes_stay_out_of_the_public_view(client):
-    check = client.post("/api/checks", json={"lat": 13.0405, "lon": 80.2480, "problems": ["torn"]}).json()
+    check = client.post("/api/checks", json={"lat": 13.04037, "lon": 80.24735, "problems": ["torn"]}).json()
     code = client.post("/api/reports", json={"check_id": check["check_id"]}).json()["code"]
     client.post("/api/boards/TEY 0142/decisions", json={"action": "notice_sent", "note": "Owner is hard to reach"})
     assert "hard to reach" not in client.get(f"/api/reports/{code}").text
@@ -201,3 +201,14 @@ def test_loose_parts_stay_urgent_after_a_visit(client):
     assert urgent()
     client.post(f"/api/jobs/{job_for(client)}/visit", json={"technician": "Kumar", "points": taps()})
     assert not urgent()
+
+
+def test_wind_street_and_map_routes(client):
+    assert client.get("/api/wind").json()["mode"] == "none"  # nothing fetched yet in tests
+    assert client.post("/api/wind/practice", json={"storm": "vardah"}).json()["mode"] == "practice"
+    assert client.post("/api/wind/practice", json={"storm": "nope"}).status_code == 404
+    street = client.get("/api/boards/TEY 0142/street").json()
+    assert len(street["buildings"]) > 50 and any(r.get("bridge") for r in street["roads"])
+    tile = client.get("/api/tiles/10/740/474")
+    assert tile.status_code == 200 and tile.headers["content-encoding"] == "gzip"
+    assert client.get("/api/tiles/10/1/1").status_code == 404

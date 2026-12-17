@@ -5,13 +5,14 @@ Fine for a demo on your own laptop, not for a public address.
 """
 import os
 import time
+from contextlib import asynccontextmanager
 from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,9 @@ from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
 from .photos import Photo, Photos
 from .store import Store
+from .streets import NoStreet, Streets
+from .tiles import Tiles
+from .wind import Watch
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS_PER_HOUR = 20
@@ -48,6 +52,10 @@ class DecisionRequest(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class PracticeRequest(BaseModel):
+    storm: str | None = Field(default=None, max_length=20)  # None ends the practice
+
+
 def simulate_url(o: Observation) -> str:
     """Link that opens this board in the wind tunnel."""
     q = {"w": o.width_m.value, "h": o.height_m.value, "c": o.clear_m.value}
@@ -56,7 +64,7 @@ def simulate_url(o: Observation) -> str:
     if o.certificate:
         k = o.certificate
         q["cert"] = f"{k.width_m},{k.height_m},{k.clear_m},{k.design_wind_kmh}"
-    return "/simulation/?" + urlencode(q, safe=",")
+    return "/tunnel/?" + urlencode(q, safe=",")
 
 
 def create_app(data: Path | None = None) -> FastAPI:
@@ -69,8 +77,16 @@ def create_app(data: Path | None = None) -> FastAPI:
                          | {r["photo"] for b in store.boards() for r in inspect.details(store, b["id"])["reports"]}
                          | {v["data"]["photo_id"] for b in store.boards() for v in store.visits(b["id"])})
     recent: dict[str, deque] = defaultdict(deque)
-    app = FastAPI(title="Chennai billboards")
-    app.state.store = store
+    watch, streets_near, tiles = Watch(store), Streets(data / "streets"), Tiles(data / "tiles")
+
+    @asynccontextmanager
+    async def running(_: FastAPI):
+        watch.start()  # checks the forecast by itself for as long as the server runs
+        yield
+        watch.stop()
+
+    app = FastAPI(title="Chennai billboards", lifespan=running)
+    app.state.store, app.state.watch = store, watch
 
     @app.exception_handler(RequestValidationError)
     async def explain(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -191,6 +207,35 @@ def create_app(data: Path | None = None) -> FastAPI:
     def decide(board_id: str, r: DecisionRequest) -> dict:
         return or_404(lambda: (inspect.decide(store, board_id, r.action, r.note),
                                inspect.details(store, board_id))[1], "Board")
+
+    # Wind and the street simulation
+    @app.get("/api/wind")
+    def wind_now() -> dict:
+        return watch.report()
+
+    @app.post("/api/wind/practice")
+    def practice(r: PracticeRequest) -> dict:
+        or_404(lambda: watch.practise(r.storm), "That storm was")
+        return watch.report()
+
+    @app.get("/api/boards/{board_id}/street")
+    def street(board_id: str) -> dict:
+        """The real surroundings of a board, for the simulation."""
+        b = store.board(board_id)
+        if b is None:
+            raise HTTPException(404, "Board not found")
+        try:
+            return streets_near.around(b["lat"], b["lon"])
+        except NoStreet as e:
+            raise HTTPException(503, str(e)) from None
+
+    @app.get("/api/tiles/{z}/{x}/{y}")
+    def tile(z: int, x: int, y: int) -> Response:
+        body = tiles.get(z, x, y)
+        if body is None:
+            raise HTTPException(404, "No map here")
+        return Response(body, media_type="application/x-protobuf",
+                        headers={"Content-Encoding": "gzip", "Cache-Control": "max-age=86400"})
 
     # One board with typed sizes. Handy for trying the rules and the wind tunnel.
     @app.post("/api/assess")
