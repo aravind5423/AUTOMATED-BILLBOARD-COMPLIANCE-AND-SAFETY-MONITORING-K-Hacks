@@ -7,8 +7,9 @@ import os
 import time
 from contextlib import asynccontextmanager
 from collections import defaultdict, deque
+from datetime import date
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import fees, inspect, physics, rules, sample
+from . import fees, inspect, notice, physics, rules, sample
 from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
 from .photos import Photo, Photos
@@ -50,6 +51,7 @@ class ReportRequest(BaseModel):
 class DecisionRequest(BaseModel):
     action: inspect.Decision
     note: str = Field(default="", max_length=1000)
+    received_on: date | None = None
 
 
 class PracticeRequest(BaseModel):
@@ -195,18 +197,35 @@ def create_app(data: Path | None = None) -> FastAPI:
     @app.get("/api/boards")
     def boards() -> list[dict]:
         counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
-        return [b | {"reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
-                     "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"])}
-                for b in store.boards()]
+        return [b | inspect.notice_info(b) | {
+            "reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
+            "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"]),
+        } for b in store.boards()]
 
     @app.get("/api/boards/{board_id}")
     def board(board_id: str) -> dict:
         return or_404(lambda: inspect.details(store, board_id), "Board")
 
+    @app.get("/api/boards/{board_id}/notice.pdf", response_class=Response)
+    def draft_notice(board_id: str) -> Response:
+        """Download a draft without recording dispatch or starting a reply period."""
+        try:
+            pdf = or_404(lambda: notice.draft(store, photos, board_id), "Board")
+        except notice.DraftUnavailable as e:
+            raise HTTPException(409, str(e)) from None
+        filename = quote(f"draft-{board_id.replace(' ', '-')}.pdf", safe="")
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "Cache-Control": "no-store",
+        })
+
     @app.post("/api/boards/{board_id}/decisions")
     def decide(board_id: str, r: DecisionRequest) -> dict:
-        return or_404(lambda: (inspect.decide(store, board_id, r.action, r.note),
-                               inspect.details(store, board_id))[1], "Board")
+        try:
+            or_404(lambda: inspect.decide(store, board_id, r.action, r.note, r.received_on), "Board")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return inspect.details(store, board_id)
 
     # Wind and the street simulation
     @app.get("/api/wind")

@@ -2,13 +2,13 @@
 
 Everything that changes a board goes through here, so its log is always complete.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from enum import Enum
 
 from pydantic import BaseModel, Field
 
 from . import fees, physics, rules
-from .chennai import locate
+from .chennai import IST, locate
 from .match import Match, Outcome, match
 from .measure import Measurement, MeasureRequest, measure
 from .models import Certificate, Finding, Kind, Measured, Observation, Status
@@ -18,7 +18,6 @@ from .store import Store, now
 OFFICER_NOTE = "Officer note"  # log entries the public never sees
 LEAN_LIMIT_DEG = 3
 LEAN_TRUST_DEG = 2  # ignore a lean reading less exact than this
-NOTICE_DAYS = 7  # rule 329
 
 
 class State(str, Enum):
@@ -97,6 +96,7 @@ class VisitRequest(BaseModel):
 class Decision(str, Enum):
     SEND_TECHNICIAN = "send_technician"
     NOTICE_SENT = "notice_sent"
+    NOTICE_RECEIVED = "notice_received"
     REMOVED = "removed"
     NO_ACTION = "no_action"
 
@@ -336,31 +336,62 @@ def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
     return store.board(board["id"])
 
 
-def decide(store: Store, board_id: str, action: Decision, note: str) -> dict:
-    """Record what an officer decided."""
-    if store.board(board_id) is None:
-        raise KeyError(board_id)
+def notice_info(board: dict) -> dict:
+    """Rule 329 concerns licensed hoardings. Dates are Chennai calendar days."""
+    licensed = board["kind"] == Kind.HOARDING and board["registered"] and board["licence_no"]
+    days = rules.load_book("hoarding")["notice"]["reply_days"] if licensed else None
+    received = board["notice_received_on"]
+    due = date.fromisoformat(received) + timedelta(days=days) if received and days else None
+    return {"notice_due": due.isoformat() if due else None, "notice_days": days,
+            "can_draft_notice": bool(licensed and not board["notice_at"] and board["state"] == State.BREAKS_RULE)}
+
+
+def decide(store: Store, board_id: str, action: Decision, note: str, received_on: date | None = None) -> dict:
+    """Record what an officer decided, including any change to a running notice."""
+    with store.transaction():
+        board = store.board(board_id)
+        if board is None:
+            raise KeyError(board_id)
+        _apply_decision(store, board, action, note, received_on)
+        return store.board(board_id)
+
+
+def _apply_decision(store: Store, board: dict, action: Decision, note: str, received_on: date | None) -> None:
+    board_id = board["id"]
+    if received_on is not None and action is not Decision.NOTICE_RECEIVED:
+        raise ValueError("Only enter a receipt date when recording delivery")
     if note:
         store.add_log(board_id, OFFICER_NOTE, note)
     if action is Decision.SEND_TECHNICIAN:
         store.add_job(board_id, [note or "An officer asked for a visit"])
         store.add_log(board_id, "Officer", "Sent a technician")
     elif action is Decision.NOTICE_SENT:
+        if board["notice_at"]:
+            raise ValueError("A notice is already open for this board")
+        if board["state"] in ("closed", "removed"):
+            raise ValueError("This board is already closed")
         store.update_board(board_id, notice_at=now())
-        store.add_log(board_id, "Officer", f"Notice sent. The owner has {NOTICE_DAYS} days to reply")
+        store.add_log(board_id, "Officer", "Notice sent. Waiting for proof of delivery")
+    elif action is Decision.NOTICE_RECEIVED:
+        if not board["notice_at"] or board["notice_received_on"]:
+            raise ValueError("There is no notice waiting for delivery")
+        sent = datetime.fromisoformat(board["notice_at"]).astimezone(IST).date()
+        if received_on is None or not sent <= received_on <= datetime.now(IST).date():
+            raise ValueError("Enter the date of delivery, from the day the notice was sent through today")
+        store.update_board(board_id, notice_received_on=received_on.isoformat())
+        store.add_log(board_id, "Officer", f"Notice received on {received_on:%d %b %Y}")
     elif action is Decision.REMOVED:
-        store.update_board(board_id, state="removed", state_why="Taken down", notice_at=None)
+        store.update_board(board_id, state="removed", state_why="Taken down", notice_at=None, notice_received_on=None)
         store.add_log(board_id, "Officer", "Marked as taken down")
     else:
         # Closing a board nobody registered does not make it registered, so it is not "ok".
-        state = State.OK.value if store.board(board_id)["registered"] else "closed"
-        store.update_board(board_id, state=state, state_why="Closed by an officer", notice_at=None)
+        state = State.OK.value if board["registered"] else "closed"
+        store.update_board(board_id, state=state, state_why="Closed by an officer", notice_at=None, notice_received_on=None)
         store.add_log(board_id, "Officer", "Closed with no action")
     if action in (Decision.REMOVED, Decision.NO_ACTION):
         job = store.open_job(board_id)
         if job:
             store.finish_job(job["id"])
-    return store.board(board_id)
 
 
 def is_urgent(store: Store, board: dict) -> bool:
@@ -418,16 +449,13 @@ def details(store: Store, board_id: str) -> dict:
     too_big = bool(cert and size) and against_licence(Measurement(**size), cert) is Status.VIOLATION
     fails = failure_wind_of(store, board)
     visits = store.visits(board_id)
-    due = None
-    if board["notice_at"]:
-        due = (datetime.fromisoformat(board["notice_at"]) + timedelta(days=NOTICE_DAYS)).astimezone(timezone.utc).isoformat()
-    return board | {
+    return board | notice_info(board) | {
         "urgent": is_urgent(store, board), "measured": size, "failure_wind_kmh": round(fails) if fails else None,
         "fall_depth_m": round(gap + h, 1) if w else None,
         "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if too_big else None,
         "findings": visits[0]["data"]["findings"] if visits else
                     next((r["result"]["findings"] for r in store.reports(board_id)), []),
-        "job": store.open_job(board_id), "visits": visits, "log": store.log(board_id), "notice_due": due,
+        "job": store.open_job(board_id), "visits": visits, "log": store.log(board_id),
         "reports": [{"code": r["code"], "at": r["at"], "note": r["note"], "headline": r["result"]["headline"],
                      "problems": r["request"]["problems"], "photo": r["request"]["photo_id"]}
                     for r in store.reports(board_id)]}

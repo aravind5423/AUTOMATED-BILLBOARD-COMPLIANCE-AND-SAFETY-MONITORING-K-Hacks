@@ -5,6 +5,8 @@ opencv-python-headless>=4.9,<5
 pillow>=10
 pydantic>=2.7
 pyyaml>=6.0
+reportlab>=4.4,<5
 uvicorn>=0.30
 # tests
+pypdf>=6,<8
 pytest>=8.0

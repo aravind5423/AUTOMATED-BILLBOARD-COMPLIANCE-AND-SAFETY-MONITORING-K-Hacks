@@ -1,11 +1,14 @@
 """The whole loop through the API: a citizen reports, a technician measures, an officer decides."""
 import io
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from pypdf import PdfReader
 
 from hoarding.api import create_app
+from hoarding.chennai import IST
 from tests.test_measure import F35, H, W, photo
 
 HERE = {"lat": 13.04037, "lon": 80.24735}  # board TEY 0142, licensed at 12 x 6 m
@@ -56,9 +59,89 @@ def test_oversized_board_goes_all_the_way_round(client):
     assert board["fee_lost_rs"] == pytest.approx(378_000, rel=0.08)
 
     after = client.post("/api/boards/TEY 0142/decisions", json={"action": "notice_sent"}).json()
-    assert after["notice_due"]
+    assert after["notice_at"] and after["notice_due"] is None
+    today = datetime.now(IST).date()
+    delivered = client.post("/api/boards/TEY 0142/decisions",
+                            json={"action": "notice_received", "received_on": today.isoformat()}).json()
+    assert delivered["notice_due"] == (today + timedelta(days=7)).isoformat()
     steps = [s["text"] for s in client.get(f"/api/reports/{code}").json()["steps"]]
     assert any("Notice sent" in s for s in steps) and not any("Priya" in s for s in steps)
+
+
+def test_download_is_a_draft_and_never_sends_or_starts_a_timer(client):
+    url = "/api/boards/KOD 0057"
+    before = client.get(url).json()
+    assert before["can_draft_notice"]
+    response = client.get(url + "/notice.pdf")
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "no-store"
+    assert "draft-KOD-0057.pdf" in response.headers["content-disposition"]
+    pdf = PdfReader(io.BytesIO(response.content))
+    text = pdf.pages[0].extract_text()
+    assert len(pdf.pages) == 1
+    for words in ["DRAFT", "SAMPLE", "KOD/0057", "Rule 329(1)", "Rule 322(1)", "13.1", "10.0 m",
+                  "Technician visit", "No photo", "7 days of receiving"]:
+        assert words in text
+    assert "Rule 325" not in text
+    assert client.get(url).json() == before
+    assert client.get("/api/boards/missing/notice.pdf").status_code == 404
+    assert client.get("/api/boards/TEY 0142/notice.pdf").status_code == 409
+    client.post(url + "/decisions", json={"action": "notice_sent"})
+    assert client.get(url + "/notice.pdf").status_code == 409
+
+
+def test_draft_uses_one_record_and_leaves_out_private_details(client):
+    url = "/api/boards/TEY 0142"
+    photo_id = client.post("/api/photos", content=jpeg()).json()["id"]
+    check = client.post("/api/checks", json={**HERE, "points": taps(17, 9), "photo_id": photo_id}).json()
+    client.post("/api/reports", json={"check_id": check["check_id"], "note": "Private report", "contact": "Private phone"})
+    client.post(url + "/decisions", json={"action": "send_technician", "note": "Private reason"})
+    first = PdfReader(io.BytesIO(client.get(url + "/notice.pdf").content)).pages[0]
+    assert len(first.images) == 1 and "Citizen report" in first.extract_text()
+    assert "Private" not in first.extract_text()
+    job = client.get("/api/jobs").json()[0]
+    client.post(f"/api/jobs/{job['id']}/visit", json={"technician": "Private name", "notes": "Private visit",
+                                                     "facts": {"covers_traffic_sign": True}})
+    second = PdfReader(io.BytesIO(client.get(url + "/notice.pdf").content)).pages[0]
+    assert len(second.images) == 0
+    assert "Not measured" in second.extract_text() and "Rule 326(26)" in second.extract_text()
+    assert "Private" not in second.extract_text()
+
+
+def test_notice_receipt_dates_and_rejected_changes(client):
+    url = "/api/boards/KOD 0057"
+
+    def record(**fields):
+        return client.post(url + "/decisions", json={"action": "notice_received", "note": "Private", **fields})
+
+    assert record(received_on="2024-02-29").status_code == 422
+    client.app.state.store.update_board("KOD 0057", notice_at="2024-02-27T18:30:00+00:00")  # 28th in Chennai
+    before = client.get(url).json()
+    for invalid in [None, "2024-02-27", "2024-02-30", "9999-12-31"]:
+        assert record(received_on=invalid).status_code == 422
+    assert record(action="notice_sent").status_code == 422
+    assert client.get(url).json() == before
+    after = record(received_on="2024-02-29").json()
+    assert after["notice_due"] == "2024-03-07"
+    listed = next(b for b in client.get("/api/boards").json() if b["id"] == after["id"])
+    assert listed["notice_due"] == after["notice_due"]
+    assert record(received_on="2024-03-01").status_code == 422
+    closed = record(action="removed").json()
+    assert closed["notice_at"] is closed["notice_received_on"] is closed["notice_due"] is None
+
+
+def test_unregistered_board_gets_no_licence_cancellation_draft_or_reply_period(client):
+    job_for(client, **NOWHERE)
+    board = next(b for b in client.get("/api/boards").json() if not b["registered"])
+    url = f"/api/boards/{board['id']}"
+    assert not board["can_draft_notice"] and board["notice_days"] is None
+    assert client.get(url + "/notice.pdf").status_code == 409
+    client.post(url + "/decisions", json={"action": "notice_sent"})
+    today = datetime.now(IST).date().isoformat()
+    delivered = client.post(url + "/decisions", json={"action": "notice_received", "received_on": today}).json()
+    assert delivered["notice_received_on"] == today and delivered["notice_due"] is None
+    closed = client.post(url + "/decisions", json={"action": "no_action"}).json()
+    assert closed["notice_received_on"] is None
 
 
 @pytest.mark.parametrize("width,state", [(13, "ok"), (15.5, "needs_technician"), (18, "breaks_rule")])

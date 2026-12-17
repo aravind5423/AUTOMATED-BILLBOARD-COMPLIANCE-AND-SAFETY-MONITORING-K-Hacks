@@ -38,6 +38,7 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | Failure wind speed and fall zone | `backend/hoarding/physics.py` |
 | Licence fee lost on undeclared area | `backend/hoarding/fees.py` |
 | What each check, report, visit and decision does | `backend/hoarding/inspect.py` |
+| Show cause drafts for licensed hoardings | `backend/hoarding/notice.py` |
 | API for the three interfaces | `backend/hoarding/api.py` |
 | Real streets around every sample board, from OpenStreetMap and Google heights | `backend/hoarding/streets.py` |
 | Forecast checked every 15 minutes, boards at risk flagged, practice storms | `backend/hoarding/wind.py` |
@@ -284,14 +285,16 @@ Anyone at the dashboard can explore it, so the camera is a feature in its own ri
 
 | Event | Time | Rule |
 |---|---|---|
-| Reply to a show cause notice | 7 days | 329 |
+| Reply to a show cause notice for a licensed hoarding | 7 days from receipt | [329(1), page 347](https://tnsfc.tn.gov.in/assets/pdf/TNULB-RULES-2023.pdf) |
 | Remove after a licence is cancelled | 7 days | 330 |
 | Remove when the Commissioner orders it | 24 hours | 338 |
 | Licence lasts | 3 years | 323 |
 | Apply to renew | 2 months before expiry | 324 |
 
-A draft notice holds the clause, photo and measurement for an officer to sign. A matching
-photo taken after removal closes the case.
+The PDF uses the photo, measurements and flagged clauses from one visit or report. Missing
+evidence stays visible. An officer checks the draft and handles service outside the app.
+Recording dispatch leaves the deadline blank until an officer records the date of receipt.
+Proof of removal still needs a way to compare a new site photo with the original.
 
 ## Order of work
 
@@ -337,7 +340,7 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 | 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels | To do |
 | 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | To do |
 | 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos | To do |
-| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | To do |
+| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | Draft and reply deadline built. Removal proof pending |
 
 ### Stage 5. Make it dependable
 
@@ -441,3 +444,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Real streets, automatic wind alerts and the street simulation built |
 | 17 Dec 2026 | Wind method changed from lattice Boltzmann to Röckle: faster and no drift |
 | 17 Dec 2026 | City map built. Gate B passes in a browser: pick a board on the map, see wind hit it on its own street |
+| 17 Dec 2026 | Step 16 started. Officers can download a PDF draft and track the reply period from receipt |

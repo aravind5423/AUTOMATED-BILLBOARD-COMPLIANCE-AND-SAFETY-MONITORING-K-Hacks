@@ -7,18 +7,18 @@ A practice storm uses the same comparison with made up wind, so staff can rehear
 """
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import httpx
 
 from . import inspect
+from .chennai import IST
 from .inspect import Problem
 from .store import Store, now
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 EVERY_S = 15 * 60
 AHEAD_H = 48
-IST = timezone(timedelta(hours=5, minutes=30))
 PRACTICE_S = 30 * 60  # a practice ends by itself, so nobody mistakes it for a real storm later
 
 # A board is called at risk before the wind reaches its failure speed, because that speed is

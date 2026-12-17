@@ -6,6 +6,7 @@ import json
 import secrets
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS boards (
   licensee TEXT, licence_no TEXT, licence_until TEXT,
   certificate TEXT,                     -- JSON: licensed size, gap and design wind speed
   state TEXT NOT NULL, state_why TEXT NOT NULL,
-  photo TEXT, notice_at TEXT, created_at TEXT NOT NULL,
+  photo TEXT, notice_at TEXT, notice_received_on TEXT, created_at TEXT NOT NULL,
   sample INTEGER NOT NULL DEFAULT 0     -- 1 for made up boards
 );
 CREATE TABLE IF NOT EXISTS checks (
@@ -61,7 +62,21 @@ class Store:
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        if "notice_received_on" not in {r["name"] for r in self._db.execute("PRAGMA table_info(boards)")}:
+            # Earlier registers recorded dispatch only. Never infer delivery from it.
+            self._db.execute("ALTER TABLE boards ADD COLUMN notice_received_on TEXT")
         self._lock = threading.RLock()
+
+    @contextmanager
+    def transaction(self):
+        """Keep a decision, its checks and its log together on our shared connection."""
+        with self._lock:
+            if self._db.in_transaction:
+                yield
+            else:
+                with self._db:
+                    self._db.execute("BEGIN")
+                    yield
 
     # Small helpers. Column names come only from our own code, never from a request.
     def _rows(self, sql: str, *args) -> list[dict]:
@@ -75,7 +90,7 @@ class Store:
     def _insert(self, table: str, **values) -> int:
         values = {k: json.dumps(v) if k in JSON_COLUMNS and v is not None else v for k, v in values.items()}
         sql = f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})"
-        with self._lock, self._db:
+        with self.transaction():
             return self._db.execute(sql, list(values.values())).lastrowid
 
     # Boards
@@ -92,7 +107,7 @@ class Store:
 
     def update_board(self, board_id: str, **values) -> None:
         sets = ", ".join(f"{k} = ?" for k in values)
-        with self._lock, self._db:
+        with self.transaction():
             self._db.execute(f"UPDATE boards SET {sets} WHERE id = ?", [*values.values(), board_id])
 
     def next_unregistered_id(self, zone_code: str) -> str:
@@ -125,7 +140,7 @@ class Store:
     def reports(self, board_id: str) -> list[dict]:
         """Newest first, each with the check it came from."""
         return self._rows("SELECT r.code, r.at, r.note, c.request, c.result FROM reports r "
-                          "JOIN checks c ON c.id = r.check_id WHERE r.board_id = ? ORDER BY r.at DESC", board_id)
+                          "JOIN checks c ON c.id = r.check_id WHERE r.board_id = ? ORDER BY r.at DESC, r.rowid DESC", board_id)
 
     def report_counts(self) -> dict[str, int]:
         return {r["board_id"]: r["n"] for r in
@@ -143,21 +158,21 @@ class Store:
         job = self.open_job(board_id)
         if job:
             merged = job["reasons"] + [r for r in reasons if r not in job["reasons"]]
-            with self._lock, self._db:
+            with self.transaction():
                 self._db.execute("UPDATE jobs SET reasons = ? WHERE id = ?", (json.dumps(merged), job["id"]))
         else:
             self._insert("jobs", board_id=board_id, reasons=reasons, at=now())
         return self.open_job(board_id)
 
     def finish_job(self, job_id: int) -> None:
-        with self._lock, self._db:
+        with self.transaction():
             self._db.execute("UPDATE jobs SET done_at = ? WHERE id = ?", (now(), job_id))
 
     def add_visit(self, board_id: str, job_id: int | None, technician: str, data: dict, at: str | None = None) -> None:
         self._insert("visits", board_id=board_id, job_id=job_id, technician=technician, data=data, at=at or now())
 
     def visits(self, board_id: str) -> list[dict]:
-        return self._rows("SELECT * FROM visits WHERE board_id = ? ORDER BY at DESC", board_id)
+        return self._rows("SELECT * FROM visits WHERE board_id = ? ORDER BY at DESC, id DESC", board_id)
 
     # Log
     # Wind alerts
@@ -168,7 +183,7 @@ class Store:
         self._insert("alerts", board_id=board_id, why=why, at=now())
 
     def end_alert(self, board_id: str) -> None:
-        with self._lock, self._db:
+        with self.transaction():
             self._db.execute("UPDATE alerts SET ended_at = ? WHERE board_id = ? AND ended_at IS NULL", [now(), board_id])
 
     def add_log(self, board_id: str, who: str, text: str, at: str | None = None) -> None:

@@ -7,6 +7,12 @@
 title: Tamil Nadu Urban Local Bodies Rules, 2023
 source: https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf
 
+# Gazette p. 347. The reply period starts on receipt, not dispatch.
+# https://tnsfc.tn.gov.in/assets/pdf/TNULB-RULES-2023.pdf
+notice:
+  clause: Rule 329(1)
+  reply_days: 7
+
 rules:
   - id: size-by-road
     clause: Rule 322(1), Table, Category 1

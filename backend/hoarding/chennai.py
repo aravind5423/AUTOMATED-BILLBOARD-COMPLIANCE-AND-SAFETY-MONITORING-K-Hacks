@@ -1,5 +1,6 @@
 """Where a point falls inside the Greater Chennai Corporation."""
 import json
+from datetime import timedelta, timezone
 from functools import lru_cache
 from math import cos, hypot, radians
 from pathlib import Path
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 
 DATA = Path(__file__).parent / "data" / "chennai_wards.json"
 METRES_PER_DEGREE = 111_320
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 class Place(BaseModel):
