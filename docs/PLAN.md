@@ -1,16 +1,78 @@
 # Build plan
 
+This is the working plan. When a decision changes, change this file in the same commit and
+add a line to the change log at the end.
+
+**Contents:** [What we are building](#what-we-are-building) ·
+[Interfaces](#the-three-interfaces) · [Chennai only](#chennai-only) ·
+[How the key parts work](#how-the-key-parts-work) · [Order of work](#order-of-work) ·
+[Source tech](#source-tech) · [Open questions](#open-questions) · [Change log](#change-log)
+
 ## What we are building
 
-A billboard safety system for Chennai, with three interfaces on one shared record.
+A billboard safety system for Chennai. Three interfaces share one record of every board.
 
-| Interface | Device | Job |
-|---|---|---|
-| Citizen | Phone | Check a billboard, then report it |
-| Technician | Phone | Settle unclear cases by measuring from the ground |
-| Corporation | Desktop | See every board, its risk and its history, and act |
+1. A citizen checks a board and reports it.
+2. The system compares it with the register and the law.
+3. If the answer is unclear, a technician measures it from the ground.
+4. The corporation decides, and every step goes into that board's log.
 
-Every check, visit and decision goes into that board's log.
+The corporation already maps hoardings. [Its field teams photograph and geotag them in an app
+called GCC GIS](https://www.dtnext.in/news/chennai/chennai-corporation-finds-265-unlicensed-hoardings-across-city-pulls-down-90).
+A map with pins is not new. What we add is measurement, wind risk, tree checks and citizens.
+
+### Already built
+
+| Part | Where |
+|---|---|
+| Rule checks with clause numbers | `backend/hoarding/rules.py` |
+| Failure wind speed and fall zone | `backend/hoarding/physics.py` |
+| Licence fee lost on undeclared area | `backend/hoarding/fees.py` |
+| API that joins them | `backend/hoarding/api.py` |
+| 3D wind tunnel on a sample street, with the Ghatkopar replay | `web/index.html` |
+
+## The three interfaces
+
+### Citizen, on a phone
+
+* **Check.** Take a photo, share the location, tap the four corners and the foot of the pole.
+  * Size, against both the licence and the law. A licensed board can still break the law.
+  * Place: is a board registered here, and is the site allowed?
+  * Health: torn, rusted, leaning or loose.
+* **Report.** One tap sends the result. The citizen can then follow its status.
+* If something is hanging loose, skip the check and say "Keep away and call 1913".
+* Faces and number plates are blurred before a photo is saved.
+* A limit on reports per phone discourages fakes.
+
+### Corporation, on a desktop
+
+* Map of Chennai with a marker for each state: registered, unregistered, in violation, waiting
+  for a technician, at wind risk, tree flag.
+* Page for each board: licence, measurements, photos, last technician visit, full log.
+* Report queue, duplicates merged, riskiest first.
+* Wind layer and tree layer.
+* 3D simulation, opened from any board.
+* Licence expiry, notice deadlines and lost fees.
+
+### Technician, on a phone
+
+* Job list with directions and the reason for each job.
+* Measure from the ground, fill in a checklist, submit. The board's log updates itself.
+* Works with no signal and sends later.
+
+A job is created when:
+
+* the size is too close to the limit to call
+* no registered board matches
+* there is a tree flag or a lean
+* reports disagree
+
+### Placement requests, later
+
+A business proposes a board. The rulebook and the simulation check it before it is built.
+Audience estimates can use WorldPop, which counts residents, not passers by. We judge fit from
+nearby schools, hospitals and places of worship. We do not predict how a community feels,
+because that means guessing at religion or caste.
 
 ## Chennai only
 
@@ -30,6 +92,128 @@ Every check, visit and decision goes into that board's log.
 * Village rules are out of scope, so the empty rural rulebook will be removed.
 * We have found no public list of registered boards. Ours are sample boards, labelled so.
 
+## How the key parts work
+
+### Measuring without climbing
+
+A photo gives a board's shape but not its size. One real distance fixes that. The technician
+measures along the ground to the foot of the pole, with a tape or laser, then taps five points.
+The same taps give the gap below the board and its lean.
+
+Simulated errors for a 12 x 6 m board, with careful taps:
+
+| Method | Distance | Width error | Lean error |
+|---|---|---|---|
+| Measured distance | 20 m | 0.2 m | 0.8 degrees |
+| Phone only, scaled from the height it is held at | 12 m | 1.0 m | 0.5 degrees |
+| Phone only | 20 m | 1.5 m | 0.8 degrees |
+
+So a citizen's photo can confirm only large breaches, about 14.5 m against a 12 m limit.
+Anything closer goes to a technician. Step 17 replaces these figures with real ones.
+
+### What kind of board is it?
+
+Different rules apply, so this comes first. Rules are from the
+[Tamil Nadu Urban Local Bodies Rules, 2023](https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf).
+
+| Type | What the law expects | Rule |
+|---|---|---|
+| Shop sign on its own building | Can be exempt from a licence if it meets set conditions | 327 |
+| Temporary banner | At most six days. Permission number at the bottom, characters at least 25 mm high | 339 |
+| Hoarding | Licensee, number, period and size at the lower right | 322, 326(35) |
+
+Only hoarding rules are in the code so far. Banner and shop sign rules are added in step 5.
+
+### Boards with no licence number
+
+Location is the main key. The number is a cross check, because an illegal board often has none.
+
+1. Find registered boards within about 30 m. Narrow by facing direction and size.
+2. Ask for a close up of the licence panel and read the number from it.
+3. Compare with nearby boards first, then with the whole register to catch copied numbers.
+
+| Number | Registered board here? | Result |
+|---|---|---|
+| Matches | Yes | Identified. Check size and health |
+| Missing or unreadable | Yes | Probable match. Flag the missing number |
+| Belongs to a board elsewhere | Either | Possible copied licence. High priority |
+| Not in the register | Either | Possible fake or expired number. Technician |
+| Missing | No | Unregistered board |
+
+An unregistered board gets a temporary ID and its own marker. Later reports join the same
+record. An officer confirms before anyone calls it illegal.
+
+The close up matters. In a normal photo from 10 m, 25 mm text is about 8 pixels tall and the
+reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
+
+### Wind risk
+
+* Each board has a failure wind speed. Compare it with the forecast gust at its position.
+* The result is a list: strip the sheet, lower the board, or inspect it.
+* Rain only raises inspection priority. We cannot calculate failure from rain.
+* The Vardah replay uses the [125 km/h gust recorded at landfall](https://rsmcnewdelhi.imd.gov.in/uploads/report/26/26_af079d_vardah.pdf).
+
+### Tree check
+
+* Save a photo when a board is approved. Compare the greenery at each visit.
+* Satellite images are a hint only. [One study found the loss of single large trees with 73 to
+  78% balanced accuracy](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
+* Ask about a Green Committee permit before flagging. Storms and legal pruning also remove leaves.
+* [Penalties](https://www.deccanchronicle.com/southern-states/tamil-nadu/gcc-slaps-rs-1-lakh-fine-on-individual-for-felling-tree-1932538):
+  Rs 1 lakh for illegal felling, Rs 15,000 for unauthorised pruning or nailing ads to trees.
+
+### The street simulation
+
+It recreates the real place around a board, 150 m in every direction.
+
+1. Load building footprints and heights, roads and bus shelters.
+2. Place the board at its real position, direction and size.
+3. Take wind from the forecast, a slider or the Vardah replay.
+4. Work out the flow. Split the air into 3 m boxes and track how it moves between them and
+   around buildings. This is the lattice Boltzmann method.
+5. The board falls when the wind at the board passes its failure speed.
+
+The flow pattern mostly just scales with wind speed. So we work out 8 directions once, save
+them, and the slider responds at once. Southwest and northeast come first, as Chennai's main
+wind directions.
+
+A rough trial on made up blocks took 35 seconds for 458,000 boxes on two processor cores.
+At 7.5 m up, wind along the main road was about 14% faster than on open ground, which is about
+30% more force. In a narrow side gap it was about 87% slower.
+
+Known limits:
+
+* Google measured its 1.5 m height error in North America, Europe and Japan, not India. The data
+  ends in 2023. Technicians can correct the nearest buildings.
+* It shows average wind. Trees and sudden gusts are not included.
+* The trial's open ground wind drifted by about 18%. Step 11 is not done until that is fixed.
+
+### The simulation viewer
+
+Anyone at the dashboard can explore it, so the camera is a feature in its own right.
+
+* **Move freely.** Zoom from the whole 150 m area down to the board. Rotate, tilt and pan.
+* **Jump to a view.** Overview, top down, street level, driver approaching, side on, close up.
+* **Control time.** Play, pause, slow motion and step back through the fall.
+* **Control wind.** Speed, direction, live forecast or Vardah replay.
+* **Choose layers.** Wind streams, speed colours, fall zone, legal size, buildings.
+* **Never get lost.** A reset button, a north arrow and a scale bar.
+* The camera stops at the ground and at the edge of the area.
+* Changing the view never restarts the simulation.
+
+### Deadlines and notices
+
+| Event | Time | Rule |
+|---|---|---|
+| Reply to a show cause notice | 7 days | 329 |
+| Remove after a licence is cancelled | 7 days | 330 |
+| Remove when the Commissioner orders it | 24 hours | 338 |
+| Licence lasts | 3 years | 323 |
+| Apply to renew | 2 months before expiry | 324 |
+
+A draft notice holds the clause, photo and measurement for an officer to sign. A matching
+photo taken after removal closes the case.
+
 ## Order of work
 
 Each step needs the ones in its "Needs" column. A gate is a point where we stop, run the
@@ -37,50 +221,50 @@ whole thing and fix it before going on.
 
 ### Stage 1. Shared base
 
-| Step | Commit | Needs | Done when |
-|---|---|---|---|
-| 1 | `docs`: scope and order of work | | The team agrees |
-| 2 | `feat(chennai)`: boundary, zones, roads, shelters | 1 | A point returns its zone and road |
-| 3 | `feat(registry)`: boards, reports, visits, logs | 2 | A board shows its history |
-| 4 | `feat(measure)`: five taps to size, gap and lean | 1 | Correct on simulated photos |
-| 5 | `feat(match)`: board type, nearest board, temporary IDs | 3, 4 | Unregistered boards are caught |
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 1 | `docs`: scope and order of work | | The team agrees | Done |
+| 2 | `feat(chennai)`: boundary, zones, roads, shelters | 1 | A point returns its zone and road | Next |
+| 3 | `feat(registry)`: boards, reports, visits, logs | 2 | A board shows its history | Next |
+| 4 | `feat(measure)`: five taps to size, gap and lean | 1 | Correct on simulated photos | Next |
+| 5 | `feat(match)`: board type, nearest board, temporary IDs | 3, 4 | Unregistered boards are caught | Next |
 
 ### Stage 2. Three interfaces
 
-| Step | Commit | Needs | Done when |
-|---|---|---|---|
-| 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report |
-| 7 | `feat(corporation)`: map, queue, board page | 3 | The report appears on the map |
-| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log |
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | To do |
+| 7 | `feat(corporation)`: map, queue, board page | 3, 6 | The report appears on the map | To do |
+| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | To do |
 
 **Gate A. The core loop.** Citizen reports, technician measures, corporation decides.
 
 ### Stage 3. Wind over Chennai
 
-| Step | Commit | Needs | Done when |
-|---|---|---|---|
-| 9 | `feat(weather)`: gusts, Vardah replay, boards at risk | 7 | Boards change colour on the map |
-| 10 | `feat(locality)`: real streets and buildings, 150 m | 2, 3 | The demo street is recognisable |
-| 11 | `feat(flow)`: wind around them, 8 directions saved | 10 | Open ground check passes |
-| 12 | `feat(viewer)`: look around, replay, fall zone | 11 | Smooth on the demo laptop |
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 9 | `feat(weather)`: gusts, Vardah replay, boards at risk | 7 | Boards change colour on the map | To do |
+| 10 | `feat(locality)`: real streets and buildings, 150 m | 2, 3 | The demo street is recognisable | To do |
+| 11 | `feat(flow)`: wind around them, 8 directions saved | 10 | Open ground check passes | To do |
+| 12 | `feat(viewer)`: look around, replay, fall zone | 11 | Smooth on the demo laptop | To do |
 
 **Gate B. The simulation.** Click a board on the map and watch wind hit it on its own street.
 
 ### Stage 4. Deeper checks
 
-| Step | Commit | Needs | Done when |
-|---|---|---|---|
-| 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels |
-| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged |
-| 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos |
-| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads |
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels | To do |
+| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | To do |
+| 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos | To do |
+| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | To do |
 
 ### Stage 5. Make it dependable
 
-| Step | Commit | Needs | Done when |
-|---|---|---|---|
-| 17 | `test`: real boards, offline run, full rehearsal | all | Three clean runs in a row |
-| 18 | `feat(permits)`: placement requests | 17 | Only if everything else is done |
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 17 | `test`: real boards, offline run, full rehearsal | all | Three clean runs in a row | To do |
+| 18 | `feat(permits)`: placement requests | 17 | Only if everything else is done | To do |
 
 ## Why this order
 
@@ -100,18 +284,40 @@ whole thing and fix it before going on.
 
 If time runs short, drop from the bottom: 18, 15, 14, 13. Never drop a gate.
 
-## The simulation viewer
+## Source tech
 
-Anyone at the dashboard can explore it, so the camera is a feature in its own right.
+| Feature | Use | Licence |
+|---|---|---|
+| Measuring | [OpenCV](https://github.com/opencv/opencv) | Apache 2.0 |
+| Lean, if phone sensors fail | [GeoCalib](https://github.com/cvg/GeoCalib) | Apache 2.0 |
+| Finding corners automatically | [SAM 3](https://github.com/facebookresearch/sam3) | Its own, download needs approval |
+| Scale with no known distance | [MoGe](https://github.com/microsoft/MoGe) | MIT |
+| Damage suggestions | [SigLIP](https://github.com/google-research/big_vision) | Apache 2.0 |
+| Licence numbers and brands | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | Apache 2.0 |
+| Matching before and after photos | [LightGlue](https://github.com/cvg/LightGlue) | Apache 2.0 |
+| Blurring faces | [deface](https://github.com/ORB-HD/deface) | MIT |
+| Map | [MapLibre](https://github.com/maplibre/maplibre-gl-js) with [OpenFreeMap](https://openfreemap.org) | BSD style |
+| 3D | [three.js](https://github.com/mrdoob/three.js) | MIT |
+| Wind forecast | [Open Meteo](https://open-meteo.com) | Free for non commercial use |
+| Building heights | [Google Open Buildings](https://sites.research.google/gr/open-buildings/temporal) | CC BY 4.0 |
+| Zones | [OpenCity](https://data.opencity.in/dataset/gcc-ward-information/resource/chennai-gcc-zones-map---2022) | Public domain |
 
-* **Move freely.** Zoom from the whole 150 m area down to the board. Rotate, tilt and pan.
-* **Jump to a view.** Overview, top down, street level, driver approaching, side on, close up.
-* **Control time.** Play, pause, slow motion and step back through the fall.
-* **Control wind.** Speed, direction, live forecast or Vardah replay.
-* **Choose layers.** Wind streams, speed colours, fall zone, legal size, buildings.
-* **Never get lost.** A reset button, a north arrow and a scale bar.
-* The camera stops at the ground and at the edge of the area.
-* Changing the view never restarts the simulation.
+Do not copy code from Ultralytics YOLO (AGPL), ARTapeMeasure (GPL) or QES (GPL) unless we accept
+their sharing terms. FluidX3D limits use to research, education or personal projects, so we
+write our own small wind solver. Model weights can have separate terms, so check them too.
+
+**Setup.** One Python server, one SQLite database and web pages that phones open in a browser.
+Phone location and motion sensors need a secure link, so we use a free Cloudflare tunnel.
+
+## Open questions
+
+| Question | Working answer until decided |
+|---|---|
+| Where is the demo street? | Anna Salai, Teynampet |
+| Do citizens log in? | No. A phone number is optional |
+| Tape or laser for technicians? | Tape. It costs little and needs no battery |
+| What does a Chennai licence number look like? | Unknown. Needs photos of real panels before step 13 |
+| Who owns which track? | Not decided |
 
 ## Rules we keep to
 
@@ -126,3 +332,13 @@ Anyone at the dashboard can explore it, so the camera is a feature in its own ri
 * One idea per commit. Prefix with `feat`, `fix`, `docs`, `test` or `chore`.
 * Tests pass before every push to `main`.
 * Work on a short branch when touching someone else's part.
+* Update this plan in the same commit as the change it describes.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 17 Dec 2026 | First plan: one path from photo to collapse |
+| 17 Dec 2026 | Three interfaces, Chennai only, two gates |
+| 17 Dec 2026 | Added boards with no licence number, the street simulation and a free camera |
+| 17 Dec 2026 | Full plan recorded here, with status for each step |
