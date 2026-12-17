@@ -3,6 +3,7 @@
 One SQLite file, so the whole product runs on a laptop with nothing to install.
 """
 import json
+import re
 import secrets
 import sqlite3
 import threading
@@ -38,6 +39,18 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, job_id INTEGER,
   at TEXT NOT NULL, technician TEXT NOT NULL, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS requests (  -- people asking to put up a new board
+  code TEXT PRIMARY KEY, at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL,
+  name TEXT NOT NULL, contact TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, street TEXT,
+  zone_name TEXT NOT NULL, zone_code TEXT NOT NULL, ward INTEGER NOT NULL, data TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', decided_at TEXT, board_id TEXT, sample INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS request_reports (
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL, at TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS request_log (
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS first_scans (  -- the one compliant citizen check we pass on per board
   board_id TEXT PRIMARY KEY, check_id TEXT NOT NULL, at TEXT NOT NULL
@@ -147,6 +160,46 @@ class Store:
         # IDs stay reserved even while a demo board is out of view.
         used = [int(b["id"][len(start):]) for b in self._rows("SELECT id FROM boards") if b["id"].startswith(start)]
         return f"{start}{max(used, default=0) + 1:03d}"
+
+    def next_registered_id(self, zone_code: str) -> str:
+        """The number after the last registered board of this zone, such as 'TEY 0143'."""
+        found = [re.fullmatch(rf"{zone_code} (\d+)", b["id"]) for b in self._rows("SELECT id FROM boards")]
+        return f"{zone_code} {max((int(m[1]) for m in found if m), default=0) + 1:04d}"
+
+    # Requests for a new board
+    def add_request(self, **values) -> str:
+        code = values.pop("code", None)
+        while code is None or self.request(code):
+            code = "N" + "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))  # N for new, never a report code
+        self._insert("requests", code=code, **{"at": now()} | values)
+        return code
+
+    def request(self, code: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM requests WHERE code = ?", code)), None)
+
+    def requests(self) -> list[dict]:
+        return self._rows("SELECT * FROM requests")
+
+    def update_request(self, code: str, **values) -> None:
+        values = {k: json.dumps(v) if k in JSON_COLUMNS else v for k, v in values.items()}
+        with self.transaction():
+            self._db.execute(f"UPDATE requests SET {', '.join(f'{k} = ?' for k in values)} WHERE code = ?", [*values.values(), code])
+
+    def add_request_report(self, code: str, revision: int, data: dict, keep: int) -> None:
+        with self.transaction():
+            self._insert("request_reports", code=code, at=now(), revision=revision, data=data)
+            self._db.execute("DELETE FROM request_reports WHERE code = ? AND id NOT IN "
+                             "(SELECT id FROM request_reports WHERE code = ? ORDER BY id DESC LIMIT ?)", (code, code, keep))
+
+    def request_reports(self, code: str) -> list[dict]:
+        """Newest first."""
+        return self._rows("SELECT * FROM request_reports WHERE code = ? ORDER BY id DESC", code)
+
+    def add_request_log(self, code: str, text: str, at: str | None = None) -> None:
+        self._insert("request_log", code=code, at=at or now(), text=text)
+
+    def request_log(self, code: str) -> list[dict]:
+        return self._rows("SELECT at, text FROM request_log WHERE code = ? ORDER BY id DESC", code)
 
     # Retain approved photos even when a later report changes the board's latest photo.
     def reference(self, board_id: str) -> dict | None:

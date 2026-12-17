@@ -13,6 +13,7 @@ corporation <── board page <── log <── visit <── measure, checkl
 ## The contract
 
 Each check is in `inspect.py`. It is the only place that changes a board, so the log is complete.
+Requests for a new board live in `permits.py`. A granted one adds a board to the register, with its first log entry.
 
 For the law and the wind, everything meets at one object, `Observation` in `backend/hoarding/models.py`. Vision
 produces it. Rules, physics and the 3D view consume it. Agree changes with the team first.

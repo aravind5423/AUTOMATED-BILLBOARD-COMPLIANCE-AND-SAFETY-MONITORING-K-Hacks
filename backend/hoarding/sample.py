@@ -33,7 +33,36 @@ BOARDS = [
 ]
 
 
+# Two made up requests for new boards at real places: one that fits the rules, and one that breaks them.
+REQUESTS = [
+    {"code": "NVADAP4", "at": "2026-12-15T05:20:00+00:00", "name": "Sample Outdoor Media", "contact": "sample@example.com",
+     "lat": 13.05018, "lon": 80.21173, "street": "Jawaharlal Nehru Road",
+     "data": {"road_width_m": 39.9, "site": "private_land", "width_m": 12, "height_m": 6, "clear_m": 2.5, "frame": "truss",
+              "facing": 153, "mass_kg": 2900, "design_wind_kmh": 180, "applicant": "agency", "has_certificate": True, "has_consent": True,
+              "purpose": "Advertising for shops on 100 Feet Road"}},
+    {"code": "NPARKT7", "at": "2026-12-16T09:45:00+00:00", "name": "Sample Silks", "contact": "sample@example.com",
+     "lat": 13.04215, "lon": 80.23208, "street": "Panagal Park",
+     "data": {"road_width_m": 34.6, "site": "private_land", "width_m": 15, "height_m": 8, "clear_m": 4, "frame": "pole",
+              "facing": 160, "mass_kg": 4800, "design_wind_kmh": 120, "applicant": "organisation", "has_certificate": False, "has_consent": True,
+              "purpose": "Festival season offers for our T Nagar store"}},
+]
+
+
 def fill(store: Store) -> None:
+    _boards(store)
+    if not store.requests() and any(b["sample"] for b in store.boards()):
+        _requests(store)
+
+
+def _requests(store: Store) -> None:
+    for r in REQUESTS:
+        place = locate(r["lat"], r["lon"])
+        data = {"lat": r["lat"], "lon": r["lon"], "name": r["name"], **r["data"]}
+        store.add_request(**r | {"data": data}, zone_name=place.zone_name, zone_code=place.zone_code, ward=place.ward, state="new", sample=1)
+        store.add_request_log(r["code"], "Request sent", r["at"])
+
+
+def _boards(store: Store) -> None:
     """Add the sample boards to an empty register, or move them if their spots have changed."""
     if store.boards():
         for board_id, lat, lon, street, *_ in BOARDS:

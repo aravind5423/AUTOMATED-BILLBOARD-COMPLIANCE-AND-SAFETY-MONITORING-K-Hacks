@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 
-from . import compare, fees, inspect, notice, physics, rules, sample
+from . import advice, compare, fees, inspect, notice, permits, physics, rules, sample
+from .chennai import locate
 from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
 from .photos import MAX_BYTES, Photo, Photos
@@ -29,6 +30,7 @@ from .wind import Watch
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS_PER_HOUR = 20
+REQUESTS_PER_HOUR = 10
 
 
 class Assessment(BaseModel):
@@ -143,6 +145,17 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
+    def not_too_many(request: Request, what: str, most: int) -> deque:
+        """How often this connection did something in the last hour. Add to it once it has worked."""
+        # Behind a tunnel every request comes from one address, so use the forwarded one.
+        who = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+        times = recent[f"{what} {who}"]
+        while times and time.time() - times[0] > 3600:
+            times.popleft()
+        if len(times) >= most:
+            raise HTTPException(429, f"Too many {what} from this connection. Try again in an hour")
+        return times
+
     # Citizen
     @app.post("/api/checks")
     def check(r: inspect.CheckRequest) -> CheckReply:
@@ -154,13 +167,7 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
 
     @app.post("/api/reports")
     def report(r: ReportRequest, request: Request) -> dict:
-        # Behind a tunnel every request comes from one address, so use the forwarded one.
-        who = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
-        times = recent[who]
-        while times and time.time() - times[0] > 3600:
-            times.popleft()
-        if len(times) >= REPORTS_PER_HOUR:
-            raise HTTPException(429, "Too many reports from this connection. Try again in an hour")
+        times = not_too_many(request, "reports", REPORTS_PER_HOUR)
         code = or_404(lambda: inspect.report(store, r.check_id, r.note, r.contact), "That check was")
         times.append(time.time())
         return {"code": code}
@@ -276,6 +283,76 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         return inspect.details(store, board_id)
+
+    # Requests for a new board. Anyone with the code can follow one.
+    def plainly(work, what: str = "That request was"):
+        try:
+            return or_404(work, what)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    def code_of(code: str) -> str:
+        return code.strip().upper()
+
+    @app.get("/api/areas")
+    def areas() -> dict:
+        return advice.areas()
+
+    @app.post("/api/requests/check")
+    def look(r: permits.Proposal) -> dict:
+        """Suggested limits for a spot, and how a plan compares with them."""
+        return plainly(lambda: permits.look(store, streets_near, r))
+
+    @app.post("/api/requests")
+    def send_request(r: permits.NewRequest, request: Request) -> dict:
+        times = not_too_many(request, "requests", REQUESTS_PER_HOUR)
+        code = plainly(lambda: permits.send(store, streets_near, r))["code"]
+        times.append(time.time())
+        return {"code": code}
+
+    @app.put("/api/requests/{code}")
+    def change_request(code: str, r: permits.NewRequest) -> dict:
+        return {"code": plainly(lambda: permits.send(store, streets_near, r, code_of(code)))["code"]}
+
+    @app.get("/api/requests/{code}")
+    def follow_request(code: str) -> dict:
+        try:
+            return permits.public(store, code_of(code))
+        except KeyError:
+            raise HTTPException(404, "No request has that code. Check it and try again") from None
+
+    # The same requests, as the corporation sees them
+    @app.get("/api/permits")
+    def permit_list() -> list[dict]:
+        return permits.listed(store)
+
+    @app.get("/api/permits/{code}")
+    def permit(code: str) -> dict:
+        return plainly(lambda: permits.details(store, streets_near, code))
+
+    @app.get("/api/permits/{code}/simulation")
+    def permit_simulation(code: str) -> dict:
+        """The planned board, its street and the storms to try on it."""
+        r = store.request(code)
+        if r is None:
+            raise HTTPException(404, "That request was not found")
+        place = locate(r["lat"], r["lon"])
+        try:
+            street = streets_near.around(r["lat"], r["lon"])
+        except NoStreet as e:
+            raise HTTPException(503, str(e)) from None
+        return {"board": permits.as_board(r), "street": street, "tests": advice.tests_for(place.zone),
+                "forecast": watch.forecast_for(r | {"id": code})}
+
+    @app.post("/api/permits/{code}/reports")
+    def attach_report(code: str, r: permits.SimulationReport) -> dict:
+        plainly(lambda: permits.attach(store, code, r))
+        return {"ok": True}
+
+    @app.post("/api/permits/{code}/answer")
+    def answer_request(code: str, r: permits.Answer) -> dict:
+        plainly(lambda: permits.answer(store, streets_near, code, r))
+        return permits.details(store, streets_near, code)
 
     # Wind and the street simulation
     @app.get("/api/wind")
