@@ -313,6 +313,10 @@ export async function makeMap(box, { boards, risks, openId, open, room, showAll 
       paint: { 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'map', 'circle-radius': roundRadius, ...paint } });
     const at = Math.log2(EARTH * Math.cos(13.04 * RAD) * ROUND_PX / (512 * ROUND_M)); // where 150 m is 30 px
     const roundRadius = ['interpolate', ['exponential', 2], ['zoom'], at, ROUND_PX, 20, ROUND_PX * 2 ** (20 - at)];
+    // Greenery that satellites saw disappear near the open board.
+    map.addSource('patch', { type: 'geojson', data: points(now.patch ?? []) });
+    map.addLayer({ id: 'patch', type: 'fill', source: 'patch', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': token('trees'), 'fill-opacity': 0.3, 'fill-antialias': false } });
+    map.addLayer({ id: 'patch edge', type: 'line', source: 'patch', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round' }, paint: { 'line-color': token('trees'), 'line-width': 2.5 } });
     map.addSource('spots', { type: 'geojson', data: points([]) });
     map.addSource('boards', { type: 'geojson', data: points([]), tolerance: 0, maxzoom: 20, buffer: 64 });
     spotsLayer('round watch', 'watch', { 'circle-opacity': 0, 'circle-stroke-color': token('wind_risk'), 'circle-stroke-opacity': 0.55, 'circle-stroke-width': 1.5 });
@@ -345,6 +349,8 @@ export async function makeMap(box, { boards, risks, openId, open, room, showAll 
     set(next) {
       const opened = next.openId && next.openId !== now.openId;
       now = next;
+      const patch = JSON.stringify(next.patch ?? []);
+      if (map.getSource('patch') && patch !== this.patch) { this.patch = patch; map.getSource('patch').setData(points(next.patch ?? [])); }
       if (map.getSource('spots')) {
         const same = JSON.stringify([now.openId, now.boards.map((b) => [b.id, b.lat, b.lon, stateOf(b), level(b), b.certificate, b.tree_review?.status])]);
         if (same !== this.same) { this.same = same; drawSpots(); drawBoards(true); placeMarks(); }

@@ -6,7 +6,8 @@ import { drawing } from '/shared/drawing.js';
 import { showReport } from '/shared/report.js';
 import { areas } from './areas.js';
 import * as asked from './requests.js';
-import { evidence, reviewPhotos, trees, treeTag } from './evidence.js';
+import { evidence, greenTag, reviewPhotos, trees, treeTag } from './evidence.js';
+import { askReason, fromSpace, patchOnMap } from './greenery.js';
 
 const EVERY = 30000;
 const DAY = 86400000;
@@ -33,6 +34,7 @@ let windOpen = null;           // whether the wind card is open, null until some
 let panelError = '';
 let newest = 0;                // number of the latest list request, so a slow old reply is ignored
 const full = new Map();        // board id to its details
+const space = new Map();       // board id to what satellites show around it
 const mark = new Map();        // board id to what the list said when we read those details
 let look = { q: '', state: '', zone: '', only: '', sort: 'id', down: false };
 try { look = { ...look, ...JSON.parse(sessionStorage.getItem('look')) }; } catch { /* start fresh */ }
@@ -176,6 +178,8 @@ async function readBoard(id) {
     full.set(id, await api(`/${asked.isRequest(id) ? 'permits' : 'boards'}/${encodeURIComponent(id)}`));
     if (seen) mark.set(id, seen);
     if (id === here.id) panelError = '';
+    // A hint only, so the board opens without waiting for it.
+    if (!asked.isRequest(id)) api(`/boards/${encodeURIComponent(id)}/greenery`).then((g) => { space.set(id, g); draw(); }, () => {});
   } catch (e) {
     if (id === here.id) panelError = e.message;
   }
@@ -204,7 +208,7 @@ function news(b) {
   const who = last.who === 'Citizen' ? 'Citizen report' : last.who === 'Citizen check' ? 'Citizen check' : last.who.split(' ')[0]; // names are in the panel
   return html`<span class="num">${when(last.at)}</span><span class="sub">${who}</span>`;
 }
-const stateCell = (b) => html`${atRisk(b) && stateTag('wind_risk')}${stateTag(b.state)}${treeTag(b)}
+const stateCell = (b) => html`${atRisk(b) && stateTag('wind_risk')}${stateTag(b.state)}${treeTag(b)}${greenTag(b)}
   ${here.page === 'today' && html`<span class="sub tuck">${reason(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`}`;
 /** The wind comes first when it is what puts the board on the list. */
 const reason = (b) => (atRisk(b) ? windWhy(b) : why(b));
@@ -454,7 +458,7 @@ function drawMap() {
   const visible = boards.filter((b) => b.id === here.id || (treesOnly ? b.tree_review : b.state !== 'removed'))
     .concat(requests.filter((r) => !treesOnly && r.state === 'new').map(asked.pin));
   drawKey(visible);
-  const now = { boards: visible, risks: air?.risks, openId: here.id };
+  const now = { boards: visible, risks: air?.risks, openId: here.id, patch: patchOnMap(space.get(here.id)) };
   if (map) { map.set(now); map.retry(); return; }
   if (mapState) return;
   mapState = 'loading';
@@ -530,7 +534,7 @@ function drawFilters() {
 
 /* The open board. Each part repaints by itself, so a refresh never disturbs the rest. */
 
-const PARTS = ['top', 'risk', 'summary', 'trees', 'photo', 'evidence', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
+const PARTS = ['top', 'risk', 'summary', 'trees', 'space', 'photo', 'evidence', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
 
 function drawPanel() {
   el.panel.hidden = !here.id;
@@ -569,6 +573,7 @@ function drawPanel() {
   }
   part('summary', summary(b), 'part first');
   part('trees', trees(b));
+  part('space', fromSpace(b, space.get(b.id)));
   part('photo', b.photo && html`<button class="shot" type="button" data-photo="${b.photo}" data-key="photo"><img src="${photoUrl(b.photo)}" alt="Latest photo of board ${b.id}" width="640"><span>See the whole photo</span></button>`, 'part joined');
   part('evidence', evidence(b));
   part('size', sizes(b));
@@ -858,7 +863,11 @@ document.addEventListener('click', (event) => {
   let on;
   if ((on = hit('delete'))) askDelete(on.dataset.delete);
   else if ((on = hit('restore'))) busy(on, 'Restoring', () => changeDemoBoard(on.dataset.restore, false)).catch(e => toast(e.message));
-  else if ((on = hit('act'))) ask(on.dataset.act);
+  else if ((on = hit('act'))) { ask(on.dataset.act); if (on.dataset.note) $('#note').value = on.dataset.note; }
+  else if (hit('green-reason')) {
+    const b = full.get(here.id);
+    askReason(el.ask, b, (after) => { space.set(b.id, after); toast('Reason saved.'); readBoard(b.id); refresh(); });
+  }
   else if ((on = hit('answer'))) {
     asked.ask(el.ask, full.get(here.id), on.dataset.answer, (after) => {
       full.set(after.code, after);

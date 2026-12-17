@@ -11,6 +11,7 @@ const pair = (before, after, label, box) => html`<div class="evidence">${photo(b
 
 export const treeTag = (b) => b.tree_review && stateTag('trees',
   b.tree_review.status === 'flagged' ? 'Tree change to review' : 'Tree permit to check');
+export const greenTag = (b) => b.green_hint && !b.tree_review && stateTag('trees', 'Greenery gone nearby');
 
 function comparison(b, visit) {
   const data = visit.data, g = data.greenery;
