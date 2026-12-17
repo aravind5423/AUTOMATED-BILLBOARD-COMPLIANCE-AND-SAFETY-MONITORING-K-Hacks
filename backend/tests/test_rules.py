@@ -1,7 +1,7 @@
 import pytest
 
-from hoarding.models import Measured, Status, Zone
-from hoarding.rules import CHECKS, chance_over, check, load_book
+from hoarding.models import Kind, Measured, Status, Zone
+from hoarding.rules import BOOKS, CHECKS, chance_over, check, load_book
 
 
 def by_id(o):
@@ -48,18 +48,33 @@ def test_banned_site(oversized):
     assert by_id(oversized)["site-road"].status == Status.VIOLATION
 
 
-def test_empty_rulebook_never_passes(oversized):
-    oversized.zone = Zone.RURAL
-    assert [f.status for f in check(oversized)] == [Status.UNKNOWN]
+def test_banner_has_tighter_limits_than_a_hoarding(oversized):
+    oversized.width_m, oversized.height_m = Measured(value=10), Measured(value=5)
+    assert by_id(oversized)["size-by-road"].status == Status.PASS
+    oversized.kind = Kind.BANNER
+    assert by_id(oversized)["size-by-road"].status == Status.VIOLATION
+
+
+def test_big_shop_sign_needs_a_person_not_a_verdict(oversized):
+    oversized.kind = Kind.SHOP_SIGN
+    assert by_id(oversized)["exempt-area"].status == Status.REVIEW
+    oversized.width_m, oversized.height_m = Measured(value=3), Measured(value=1)
+    assert by_id(oversized)["exempt-area"].status == Status.PASS
+
+
+def test_highway_land_uses_the_highway_book(oversized):
+    oversized.zone = Zone.HIGHWAY
+    assert "right-of-way" in by_id(oversized)
 
 
 def test_chance_over_is_half_at_the_limit():
     assert chance_over(Measured(value=12.01, sigma=0.5), 12) == pytest.approx(0.5)
 
 
-@pytest.mark.parametrize("zone", list(Zone))
-def test_rulebooks_are_well_formed(zone):
-    book = load_book(zone)
+@pytest.mark.parametrize("name", [p.stem for p in BOOKS.glob("*.yaml")])
+def test_rulebooks_are_well_formed(name):
+    book = load_book(name)
     assert book["source"].startswith("https://")
+    assert book["rules"]
     for rule in book["rules"]:
         assert rule["kind"] in CHECKS and rule["clause"] and rule["summary"]

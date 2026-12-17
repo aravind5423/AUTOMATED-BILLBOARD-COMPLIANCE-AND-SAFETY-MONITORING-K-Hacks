@@ -1,0 +1,24 @@
+# Signs a business puts on its own building. Rules 322, 327 and 333.
+# Rule 327 can exempt these from a licence if conditions are met. Whether a sign meets them
+# often needs a person, so going over a size here asks for review instead of a violation.
+title: Tamil Nadu Urban Local Bodies Rules, 2023
+source: https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf
+
+rules:
+  - id: exempt-area
+    clause: Rule 322(1), Table, Category 12
+    summary: A sign on the shop front can be up to 9 square metres.
+    kind: max_area
+    limit: 9
+
+  - id: own-business
+    clause: Rule 327(1)(a)
+    summary: It may advertise only the business it belongs to.
+    kind: must_be_false
+    fact: advertises_another_business
+
+  - id: attached-to-tree
+    clause: Rule 327(1)(c)
+    summary: It may not be fixed to a tree.
+    kind: must_be_false
+    fact: fixed_to_tree

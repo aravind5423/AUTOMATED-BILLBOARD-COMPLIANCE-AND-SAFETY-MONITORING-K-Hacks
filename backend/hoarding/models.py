@@ -6,8 +6,15 @@ from pydantic import BaseModel, Field
 
 class Zone(str, Enum):
     URBAN = "urban"
-    RURAL = "rural"
     HIGHWAY = "highway"
+
+
+class Kind(str, Enum):
+    """Each kind of board has its own rules."""
+
+    HOARDING = "hoarding"
+    BANNER = "banner"  # temporary, at most six days
+    SHOP_SIGN = "shop_sign"  # a business naming itself on its own building
 
 
 class Measured(BaseModel):
@@ -30,6 +37,7 @@ class Observation(BaseModel):
     """What we know about one billboard, from a photo or typed in."""
 
     zone: Zone = Zone.URBAN
+    kind: Kind = Kind.HOARDING
     width_m: Measured
     height_m: Measured
     clear_m: Measured

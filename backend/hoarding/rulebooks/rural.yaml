@@ -1,8 +1,0 @@
-# Village panchayats. Tamil Nadu Panchayats (Licensing of Hoardings and Levy and
-# Collection of Advertisement Tax) Rules, 2009.
-# TODO: no limits encoded yet. An empty rulebook reports "unknown", never a pass.
-zone: rural
-title: Tamil Nadu Panchayats (Licensing of Hoardings) Rules, 2009
-source: https://future.indiankanoon.org/doc/58387854/
-
-rules: []

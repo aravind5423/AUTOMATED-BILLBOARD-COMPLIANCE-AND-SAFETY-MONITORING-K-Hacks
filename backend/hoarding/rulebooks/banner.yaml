@@ -1,0 +1,34 @@
+# Tamil Nadu Urban Local Bodies Rules, 2023. Chapter X, Part II: Digital banners and placards.
+# Printed gazette pages 349 onward. Summaries are in our own words.
+title: Tamil Nadu Urban Local Bodies Rules, 2023
+source: https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf
+
+rules:
+  - id: size-by-road
+    clause: Rule 341(1)
+    summary: Banner size is capped by the width of the road.
+    kind: size_by_road
+    bands:
+      - {over: 3, upto: 6, width: 0.75, height: 1}
+      - {over: 6, upto: 12, width: 1.5, height: 2.4}
+      - {over: 12, upto: 18, width: 4.8, height: 3}
+      - {over: 18, upto: 30, width: 6, height: 3.6}
+      - {over: 30, upto: null, width: 8, height: 4.5}
+
+  - id: site-banned
+    clause: Rules 339(5) and 342
+    summary: No banners at junctions, medians, schools, hospitals, places of worship or monuments.
+    kind: banned_site
+    sites: [junction, traffic_island, median, school, hospital, place_of_worship, historical_monument]
+
+  - id: permission-shown
+    clause: Rule 339(8)
+    summary: The permission number, dates and size must be printed along the bottom.
+    kind: must_be_true
+    fact: licence_displayed
+
+  - id: within-six-days
+    clause: Rule 339(6)
+    summary: Permission lasts six days at most, including putting it up and taking it down.
+    kind: must_be_true
+    fact: permission_in_date
