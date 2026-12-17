@@ -1,0 +1,384 @@
+"""What happens when someone checks, reports, visits or decides on a board.
+
+Everything that changes a board goes through here, so its log is always complete.
+"""
+from datetime import datetime, timedelta, timezone
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+from . import fees, physics, rules
+from .chennai import locate
+from .match import Match, Outcome, match
+from .measure import Measurement, MeasureRequest, measure
+from .models import Certificate, Finding, Kind, Measured, Observation, Status
+from .photos import Photos
+from .store import Store, now
+
+LEAN_LIMIT_DEG = 3
+LEAN_TRUST_DEG = 2  # ignore a lean reading less exact than this
+NOTICE_DAYS = 7  # rule 329
+
+
+class State(str, Enum):
+    BREAKS_RULE = "breaks_rule"
+    NEEDS_TECHNICIAN = "needs_technician"
+    NOT_REGISTERED = "not_registered"
+    UNKNOWN = "unknown"
+    OK = "ok"
+
+
+class Problem(str, Enum):
+    TORN = "torn"
+    RUSTED = "rusted"
+    LEANING = "leaning"
+    LOOSE = "loose"
+    BLOCKS_VIEW = "blocks_view"
+    TREE_CUT = "tree_cut"
+
+
+PROBLEM_TEXT = {
+    Problem.TORN: "torn sheet", Problem.RUSTED: "rusted frame", Problem.LEANING: "leaning",
+    Problem.LOOSE: "parts hanging loose", Problem.BLOCKS_VIEW: "blocks a sign or the road view",
+    Problem.TREE_CUT: "tree cut or damaged nearby",
+}
+
+
+class CheckRequest(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    kind: Kind = Kind.HOARDING
+    photo_id: str | None = None
+    points: MeasureRequest | None = None
+    problems: list[Problem] = []
+    licence_no: str | None = Field(default=None, max_length=60)
+
+
+class Row(BaseModel):
+    """One line of a result: size, place or health."""
+
+    state: State
+    title: str
+    detail: str
+
+
+class CheckResult(BaseModel):
+    headline: str
+    summary: str
+    state: State
+    danger: bool
+    size: Row
+    place: Row
+    health: Row
+    board_id: str | None
+    street: str | None
+    zone_name: str
+    outcome: Outcome
+    measured: Measurement | None
+    licensed_width_m: float | None
+    licensed_height_m: float | None
+    reasons: list[str]  # why a technician should look, empty if no need
+    findings: list[Finding]
+
+
+class VisitRequest(BaseModel):
+    technician: str = Field(min_length=1, max_length=80)
+    photo_id: str | None = None
+    points: MeasureRequest | None = None
+    problems: list[Problem] = []
+    # Answers to the checklist. Missing means not checked.
+    facts: dict[str, bool | None] = {}
+    site: str | None = None
+    road_width_m: float | None = Field(default=None, gt=0, le=200)
+    notes: str = Field(default="", max_length=2000)
+
+
+class Decision(str, Enum):
+    SEND_TECHNICIAN = "send_technician"
+    NOTICE_SENT = "notice_sent"
+    REMOVED = "removed"
+    NO_ACTION = "no_action"
+
+
+class OutsideChennai(ValueError):
+    pass
+
+
+def _size(m: Measurement) -> str:
+    return f"{m.width_m.value:.1f} × {m.height_m.value:.1f} m"
+
+
+def _size_with_margin(m: Measurement) -> str:
+    return f"About {_size(m)}, give or take {max(m.width_m.sigma, m.height_m.sigma):.1f} m"
+
+
+def against_licence(m: Measurement, cert: dict) -> Status:
+    """Is the board bigger than its licence? Uses the same certainty as the legal limits."""
+    chance = max(rules.chance_over(m.width_m, cert["width_m"]), rules.chance_over(m.height_m, cert["height_m"]))
+    return Status.VIOLATION if chance >= rules.SURE else Status.REVIEW if chance >= rules.LIKELY else Status.PASS
+
+
+def findings_for(m: Measurement | None, board: dict | None, kind: Kind,
+                 facts: dict | None = None, site: str | None = None, road: float | None = None) -> list[Finding]:
+    if m is None:
+        return []
+    return rules.check(Observation(
+        kind=kind, width_m=m.width_m, height_m=m.height_m, clear_m=m.clear_m,
+        road_width_m=road or (board or {}).get("road_width_m"),
+        site=site or (board or {}).get("site"), facts=facts or {}))
+
+
+def size_row(m: Measurement | None, board: dict | None, found: list[Finding]) -> Row:
+    if m is None:
+        return Row(state=State.UNKNOWN, title="Size not measured", detail="Tap the corners in a photo to measure it")
+    cert = (board or {}).get("certificate")
+    size_rules = [f for f in found if f.rule_id in ("size-by-road", "top-height", "exempt-area")]
+    if cert:
+        status = against_licence(m, cert)
+        allowed = f"its licence allows {cert['width_m']:.1f} × {cert['height_m']:.1f} m"
+        if status is Status.VIOLATION:
+            return Row(state=State.BREAKS_RULE, title="Bigger than its licence", detail=f"Measured {_size(m)}, {allowed}")
+        if status is Status.REVIEW:
+            return Row(state=State.NEEDS_TECHNICIAN, title="May be bigger than its licence",
+                       detail=f"{_size_with_margin(m)}. {allowed[0].upper()}{allowed[1:]}")
+    broken = [f for f in size_rules if f.status is Status.VIOLATION]
+    if broken:
+        return Row(state=State.BREAKS_RULE, title="Over the legal size", detail=f"{broken[0].summary} {broken[0].detail}")
+    if any(f.status is Status.REVIEW for f in size_rules):
+        return Row(state=State.NEEDS_TECHNICIAN, title="Close to the legal limit", detail=_size_with_margin(m))
+    if cert or any(f.status is Status.PASS for f in size_rules):
+        rough = m.width_m.sigma > 0.05 * m.width_m.value
+        return Row(state=State.OK, title="No sign it is too big" if rough else "Size is within limits",
+                   detail=_size_with_margin(m))
+    return Row(state=State.UNKNOWN, title="Size limit not known here", detail=_size_with_margin(m))
+
+
+def place_row(found: Match, board: dict | None, kind: Kind) -> Row:
+    where = f"Board {board['id']}, {board['street']}" if board and board["street"] else ""
+    if found.outcome is Outcome.IDENTIFIED:
+        return Row(state=State.OK, title="Registered here", detail=where)
+    if found.outcome is Outcome.NUMBER_MISSING:
+        return Row(state=State.OK, title="Matches a registered board", detail=where)
+    if found.outcome is Outcome.AMBIGUOUS:
+        return Row(state=State.NEEDS_TECHNICIAN, title="Two boards are registered here",
+                   detail="A technician will work out which one this is")
+    if found.outcome is Outcome.COPIED_NUMBER:
+        return Row(state=State.BREAKS_RULE, title="Licence number belongs to another board",
+                   detail=f"That number is registered for {found.number_belongs_to}")
+    if found.outcome is Outcome.UNKNOWN_NUMBER:
+        return Row(state=State.NEEDS_TECHNICIAN, title="Licence number not in the register",
+                   detail="It may be old, misread or invented")
+    if kind is Kind.SHOP_SIGN:
+        return Row(state=State.UNKNOWN, title="Shop signs may not need a licence",
+                   detail="A sign on its own shop front can be exempt")
+    return Row(state=State.NOT_REGISTERED, title="No board registered here",
+               detail="The corporation has no record within 30 m")
+
+
+def health_row(problems: list[Problem], m: Measurement | None) -> Row:
+    names = [PROBLEM_TEXT[p] for p in problems]
+    leaning = (m is not None and m.lean_deg is not None and m.lean_sigma_deg <= LEAN_TRUST_DEG
+               and m.lean_deg - m.lean_sigma_deg > LEAN_LIMIT_DEG)
+    if leaning and Problem.LEANING not in problems:
+        names.append(f"leaning about {m.lean_deg:.0f} degrees")
+    if not names:
+        return Row(state=State.OK, title="No visible problem", detail="Nothing was marked as damaged")
+    text = ", ".join(names)
+    return Row(state=State.NEEDS_TECHNICIAN, title="Damage or a hazard was marked", detail=text[0].upper() + text[1:])
+
+
+def disagree(m: Measurement, store: Store, board_id: str) -> bool:
+    """Does this size clash with the last report of the same board?"""
+    for r in store.reports(board_id):
+        old = r["result"].get("measured")
+        if old:
+            before = Measured(**old["width_m"])
+            return abs(before.value - m.width_m.value) > 3 * (before.sigma**2 + m.width_m.sigma**2) ** 0.5
+    return False
+
+
+def check(store: Store, photos: Photos, r: CheckRequest) -> tuple[str, CheckResult]:
+    here = locate(r.lat, r.lon)
+    if here is None:
+        raise OutsideChennai("This is outside the Greater Chennai Corporation area, so we cannot check it")
+    m = measure(r.points) if r.points else None
+    found = match(store.boards(), r.lat, r.lon, r.kind.value, m.width_m if m else None, r.licence_no)
+    board = store.board(found.board_id) if found.board_id else None
+    laws = findings_for(m, board, r.kind)
+    # With two possible boards we cannot say whose licence applies.
+    size = size_row(m, None if found.outcome is Outcome.AMBIGUOUS else board, laws)
+    place, health = place_row(found, board, r.kind), health_row(r.problems, m)
+
+    reasons = [row.title for row in (size, place, health)
+               if row.state in (State.BREAKS_RULE, State.NEEDS_TECHNICIAN, State.NOT_REGISTERED)]
+    if m and board and disagree(m, store, board["id"]):
+        reasons.append("Reports give different sizes")
+
+    danger = Problem.LOOSE in r.problems
+    order = [State.BREAKS_RULE, State.NOT_REGISTERED, State.NEEDS_TECHNICIAN]
+    worst = min((row for row in (size, place, health) if row.state in order),
+                key=lambda row: order.index(row.state), default=None)
+    if danger:
+        headline, summary, state = "Keep away from this board", "Stand clear and call 1913 if anything could fall.", State.NEEDS_TECHNICIAN
+    elif worst:
+        headline, state = worst.title, worst.state
+        summary = "Report it and the corporation will look into it."
+    elif size.state is State.UNKNOWN or place.state is State.UNKNOWN:
+        headline, summary, state = "Not enough to decide", "Nothing looks wrong, but not everything could be checked.", State.UNKNOWN
+    else:
+        headline, summary, state = "No problem found", "This is a quick check, not a safety certificate.", State.OK
+
+    cert = (board or {}).get("certificate") or {}
+    result = CheckResult(
+        headline=headline, summary=summary, state=state, danger=danger, size=size, place=place, health=health,
+        board_id=board["id"] if board else None, street=board["street"] if board else None,
+        zone_name=here.zone_name, outcome=found.outcome, measured=m,
+        licensed_width_m=cert.get("width_m"), licensed_height_m=cert.get("height_m"), reasons=reasons, findings=laws)
+    if r.photo_id:
+        photos.blur_people(r.photo_id, _outline(r.points))
+    check_id = store.add_check(result.board_id, r.model_dump(mode="json"), result.model_dump(mode="json"))
+    return check_id, result
+
+
+def _outline(p: MeasureRequest | None) -> list[tuple[float, float]] | None:
+    return [p.top_left, p.top_right, p.bottom_right, p.bottom_left] if p else None
+
+
+def report(store: Store, check_id: str, note: str, contact: str) -> str:
+    """Turn a check into a report. Sending the same check twice gives the same code."""
+    before = store.report_for_check(check_id)
+    if before:
+        return before["code"]
+    saved = store.check(check_id)
+    if saved is None:
+        raise KeyError(check_id)
+    ask, result = CheckRequest(**saved["request"]), CheckResult(**saved["result"])
+
+    board_id = result.board_id
+    if board_id is None:
+        # Someone may have reported it since this check, so look again before adding a record.
+        again = match(store.boards(), ask.lat, ask.lon, ask.kind.value)
+        board_id = again.board_id if again.outcome is Outcome.UNREGISTERED else None
+    if board_id is None:
+        here = locate(ask.lat, ask.lon)
+        board_id = store.next_unregistered_id(here.zone_code)
+        store.add_board(id=board_id, registered=0, kind=ask.kind.value, lat=ask.lat, lon=ask.lon,
+                        zone_name=here.zone_name, ward=here.ward, photo=ask.photo_id,
+                        state=State.NOT_REGISTERED.value, state_why=result.place.title)
+        store.add_log(board_id, "System", "Record opened for a board that is not registered")
+    code = store.add_report(board_id, check_id, note, contact)
+    said = f"Reported: {result.headline.lower()}" + (f". Measured {_size(result.measured)}" if result.measured else "")
+    store.add_log(board_id, "Citizen", said)
+    if ask.photo_id:
+        store.update_board(board_id, photo=ask.photo_id)
+
+    board = store.board(board_id)
+    if result.state is not State.OK:
+        if board["registered"]:
+            store.update_board(board_id, state=result.state.value if result.state is not State.UNKNOWN
+                               else State.NEEDS_TECHNICIAN.value, state_why=result.headline)
+        if store.open_job(board_id) is None:
+            store.add_log(board_id, "System", "Technician requested")
+        store.add_job(board_id, result.reasons or ["A citizen asked for a closer look"])
+    return code
+
+
+def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
+    """Record a technician's visit and work out the board's new state from it."""
+    job = next((j for j in store.open_jobs() if j["id"] == job_id), None)
+    if job is None:
+        raise KeyError(job_id)
+    board = store.board(job["board_id"])
+    kind = Kind(board["kind"])
+    m = measure(r.points) if r.points else None
+    laws = findings_for(m, board, kind, r.facts, r.site, r.road_width_m)
+    size, health = size_row(m, board, laws), health_row(r.problems, m)
+    broken = [f for f in laws if f.status is Status.VIOLATION]
+
+    if not board["registered"]:
+        state, why = State.NOT_REGISTERED, "Checked on site. No registration found"
+    elif size.state is State.BREAKS_RULE or broken:
+        state, why = State.BREAKS_RULE, size.title if size.state is State.BREAKS_RULE else broken[0].summary
+    elif health.state is not State.OK:
+        # A technician has been, so this now waits for the corporation.
+        state, why = State.BREAKS_RULE, f"Needs repair: {health.detail[0].lower()}{health.detail[1:]}"
+    else:
+        state, why = State.OK, "Checked on site, no problem found"
+
+    if r.photo_id:
+        photos.blur_people(r.photo_id, _outline(r.points))
+    data = r.model_dump(mode="json") | {
+        "measured": m.model_dump() if m else None, "size": size.model_dump(mode="json"),
+        "health": health.model_dump(mode="json"), "findings": [f.model_dump(mode="json") for f in laws]}
+    store.add_visit(board["id"], job_id, r.technician, data)
+    store.finish_job(job_id)
+    changes = {"state": state.value, "state_why": why}
+    if r.photo_id:
+        changes["photo"] = r.photo_id
+    if r.road_width_m:
+        changes["road_width_m"] = r.road_width_m
+    if r.site:
+        changes["site"] = r.site
+    store.update_board(board["id"], **changes)
+    store.add_log(board["id"], f"Technician {r.technician}", why + (f". Measured {_size(m)}" if m else ""))
+    return store.board(board["id"])
+
+
+def decide(store: Store, board_id: str, action: Decision, note: str) -> dict:
+    """Record what an officer decided."""
+    if store.board(board_id) is None:
+        raise KeyError(board_id)
+    extra = f". {note}" if note else ""
+    if action is Decision.SEND_TECHNICIAN:
+        store.add_job(board_id, [note or "An officer asked for a visit"])
+        store.add_log(board_id, "Officer", "Sent a technician" + extra)
+    elif action is Decision.NOTICE_SENT:
+        store.update_board(board_id, notice_at=now())
+        store.add_log(board_id, "Officer", f"Notice sent. The owner has {NOTICE_DAYS} days to reply" + extra)
+    elif action is Decision.REMOVED:
+        store.update_board(board_id, state="removed", state_why="Taken down")
+        store.add_log(board_id, "Officer", "Marked as taken down" + extra)
+    else:
+        store.update_board(board_id, state=State.OK.value, state_why="Closed by an officer", notice_at=None)
+        store.add_log(board_id, "Officer", "Closed with no action" + extra)
+    if action in (Decision.REMOVED, Decision.NO_ACTION):
+        job = store.open_job(board_id)
+        if job:
+            store.finish_job(job["id"])
+    return store.board(board_id)
+
+
+def latest_measurement(store: Store, board_id: str) -> dict | None:
+    """The newest size we have, with who took it. A technician's always beats a citizen's."""
+    for v in store.visits(board_id):
+        if v["data"].get("measured"):
+            return v["data"]["measured"] | {"by": "technician", "at": v["at"]}
+    for r in store.reports(board_id):
+        if r["result"].get("measured"):
+            return r["result"]["measured"] | {"by": "citizen", "at": r["at"]}
+    return None
+
+
+def details(store: Store, board_id: str) -> dict:
+    """Everything the corporation's board page shows."""
+    board = store.board(board_id)
+    if board is None:
+        raise KeyError(board_id)
+    cert, size = board["certificate"], latest_measurement(store, board_id)
+    w, h, gap = ((size["width_m"]["value"], size["height_m"]["value"], size["clear_m"]["value"]) if size
+                 else (cert["width_m"], cert["height_m"], cert["clear_m"]) if cert else (None, None, None))
+    fails = physics.failure_wind(w, h, gap, Certificate(**cert)) if cert and w else None
+    visits = store.visits(board_id)
+    due = None
+    if board["notice_at"]:
+        due = (datetime.fromisoformat(board["notice_at"]) + timedelta(days=NOTICE_DAYS)).astimezone(timezone.utc).isoformat()
+    return board | {
+        "measured": size, "failure_wind_kmh": round(fails) if fails else None,
+        "fall_depth_m": round(gap + h, 1) if w else None,
+        "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if cert and size else None,
+        "findings": visits[0]["data"]["findings"] if visits else
+                    next((r["result"]["findings"] for r in store.reports(board_id)), []),
+        "job": store.open_job(board_id), "visits": visits, "log": store.log(board_id), "notice_due": due,
+        "reports": [{"code": r["code"], "at": r["at"], "note": r["note"], "headline": r["result"]["headline"],
+                     "problems": r["request"]["problems"], "photo": r["request"]["photo_id"]}
+                    for r in store.reports(board_id)]}
