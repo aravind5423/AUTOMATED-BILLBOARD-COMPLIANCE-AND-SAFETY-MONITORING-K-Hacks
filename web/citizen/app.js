@@ -4,7 +4,8 @@ import {
   html, raw, $, $$, api, busy, icon, stateIcon, stateTag, PROBLEMS, KINDS, size,
   when, toast, whereAmI, photoUrl, uploadPhoto,
 } from '/shared/app.js';
-import { createTapper, measureRequest } from '/shared/tapper.js';
+import { advice, canUndo, createMarker } from '/shared/outline.js';
+import { measureRequest } from '/shared/tapper.js';
 
 const app = $('#app');
 const EYE_BELOW_TOP = 0.12; // a phone at eye level is about 12 cm below the top of the head
@@ -17,7 +18,7 @@ const remember = (store, key, value) => { try { store.setItem(key, value); } cat
 const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 let s = load();
 let finding = null; // the location request that is under way, if any
-let tapper = null;
+let marker = null;
 const save = () => remember(sessionStorage, KEY, JSON.stringify(s));
 const go = (screen) => { location.hash = screen; };
 const measured = () => Object.keys(s.points).length === 5 && s.metres > 0;
@@ -39,6 +40,16 @@ function render({ title, progress, body, actions = '', bare = false }) {
 
 const problemLine = html`<p class="error" role="alert" data-error></p>`;
 const complain = (text) => { const line = $('[data-error]'); if (line) { line.textContent = text; line.scrollIntoView({ block: 'nearest' }); } };
+
+/** Measure straight away, so a wrong point is caught here and not at the end. */
+async function measureNow(button, hint) {
+  save();
+  try {
+    s.size = await busy(button, 'Measuring', () => api('/measure', { body: measureRequest(s.photo, s.points, s.scale, s.metres) }));
+    save();
+    go('damage');
+  } catch (error) { complain(`${error.message} ${hint}`); }
+}
 
 /** Ask for the location while the person is busy with the photo. They are at the board now. */
 function locate() {
@@ -64,7 +75,7 @@ const screens = {
         <div class="stack" style="--gap:14px"><h1>Check a billboard</h1>
           <p class="lead soft">Take a photo. We compare its size and place with the city's records.</p></div>
         ${GUIDE}
-        <ol class="how"><li>Stand where you can see the whole board</li><li>Mark its corners on the photo</li><li>See the answer and report it</li></ol>
+        <ol class="how"><li>Get the whole board and its pole in the photo</li><li>Tap the foot of the pole. We find the board for you</li><li>See the answer and report it</li></ol>
         ${problemLine}
         <p><a href="#track">Track a report you sent</a></p>
         <a class="card ask" href="/request/">${raw(icon('plus', 26))}<span><b>Request a new billboard</b><span class="soft small">See what is allowed at a place and ask the corporation for permission.</span></span>${raw(icon('next', 22))}</a>
@@ -94,28 +105,39 @@ const screens = {
   },
 
   corners: () => {
+    const tall = recall('height-cm');
     render({
       title: 'Mark the board', progress: 1,
       body: html`<div class="body" style="gap:12px">
         <div class="prompt"><h1 style="font-size:24px" aria-live="polite" data-step></h1>
           <button class="btn plain" style="flex:none" data-undo>${raw(icon('undo', 20))}Undo</button></div>
         <div data-photo></div>
-        <p class="hint" data-hint></p>${problemLine}</div>`,
-      actions: html`<button class="btn main" data-next>Next</button><button class="btn plain" data-skip>Skip measuring</button>`,
+        <p class="hint" data-hint></p>
+        ${tall && html`<p class="hint">Your height is set to ${tall} cm. <a href="#scale">Change</a></p>`}${problemLine}</div>`,
+      actions: html`<button class="btn main" data-next>Next</button>
+        <div class="twin"><button class="btn plain" data-other></button><button class="btn plain" data-skip>Skip measuring</button></div>`,
     });
-    let left = null;
-    tapper = createTapper($('[data-photo]'), { ...s.photo, url: photoUrl(s.photo.id) }, {
-      points: s.points,
-      onChange(points, next) {
-        s.points = points; left = next; save(); complain('');
-        $('[data-step]').textContent = next ? next.label : 'Check the points';
-        $('[data-hint]').textContent = !next ? 'Drag any point that is not quite right.'
-          : next.key === 'foot' ? 'No pole? Tap the ground straight below the board.' : 'Touch and slide. The circle shows the exact spot.';
-        $('[data-undo]').style.visibility = Object.keys(points).length ? '' : 'hidden';
+    let now = null;
+    marker = createMarker($('[data-photo]'), { ...s.photo, url: photoUrl(s.photo.id) }, {
+      points: s.points, outlined: s.outlined,
+      onChange(next) {
+        now = next;
+        Object.assign(s, { points: now.points, outlined: now.outlined }); save(); complain('');
+        [$('[data-step]').textContent, $('[data-hint]').textContent] = advice(now);
+        $('[data-undo]').style.visibility = canUndo(now) ? '' : 'hidden';
+        $('[data-other]').textContent = now.state === 'found' ? 'Wrong board' : now.state === 'hand' ? 'Find it for me' : 'Mark it by hand';
       },
     });
-    $('[data-undo]').onclick = () => tapper.undo();
-    $('[data-next]').onclick = () => left ? complain(`${left.label} first, or skip measuring.`) : go('scale');
+    $('[data-undo]').onclick = () => marker.undo();
+    $('[data-other]').onclick = () => (now.state === 'found' || now.state === 'hand' ? marker.swipe() : marker.byHand());
+    $('[data-next]').onclick = async (e) => {
+      if (now.state === 'looking') return complain('Still finding the board. Wait a moment, or mark it by hand.');
+      if (now.state === 'swipe') return complain('Swipe across the board first, or skip measuring.');
+      if (now.next) return complain(`${now.next.label} first, or skip measuring.`);
+      if (!tall) return go('scale');
+      Object.assign(s, { scale: 'phone_height', tall, metres: tall / 100 - EYE_BELOW_TOP });
+      return measureNow(e.currentTarget, 'Drag the points into place and try again.');
+    };
     $('[data-skip]').onclick = () => { s.points = {}; s.metres = null; save(); go('damage'); };
   },
 
@@ -145,14 +167,7 @@ const screens = {
         remember(localStorage, 'height-cm', cm);
         Object.assign(s, { scale: 'phone_height', tall: cm, metres: cm / 100 - EYE_BELOW_TOP });
       }
-      save();
-      // Measure now, so a wrong tap is caught here and not at the end.
-      try {
-        s.size = await busy(e.currentTarget, 'Measuring', () => api('/measure', { body: measureRequest(s.photo, s.points, s.scale, s.metres) }));
-        save();
-        go('damage');
-      } catch (error) { complain(`${error.message} Go back to change the points.`); }
-      return undefined;
+      return measureNow(e.currentTarget, 'Go back to change the points.');
     };
   },
 
@@ -333,7 +348,7 @@ async function drawWhere() {
 const NEEDS = { corners: 'photo', scale: 'photo', damage: 'photo', place: 'photo', result: 'result', report: 'result', sent: 'code' };
 function route() {
   const [screen, ...rest] = location.hash.slice(1).split('-');
-  tapper?.destroy(); tapper = null; app.onchange = null;
+  marker?.destroy(); marker = null; app.onchange = null;
   if (!(screen in screens) || (NEEDS[screen] && !s[NEEDS[screen]])) { history.replaceState(null, '', '#'); screens[''](); return; }
   screens[screen](rest.join('-'));
 }

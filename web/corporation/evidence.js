@@ -1,6 +1,7 @@
 // Officer review of one original site photo and the view after removal.
 import { $, api, busy, day, html, photoUrl, stateTag, uploadPhoto } from '/shared/app.js';
-import { createTapper, STEPS } from '/shared/tapper.js';
+import { advice, createMarker } from '/shared/outline.js';
+import { STEPS } from '/shared/tapper.js';
 
 const photo = (id, label, box) => html`<figure><button type="button" class="shot" data-photo="${id}">
   <img src="${photoUrl(id)}" alt="${label}">
@@ -48,7 +49,7 @@ export function evidence(b) {
 export function reviewPhotos(dialog, b, removing, saved) {
   const path = `/boards/${encodeURIComponent(b.id)}`;
   const checking = removing && b.reference;
-  let tapper, original, proof, corners, version = 0;
+  let marker, original, proof, corners, version = 0;
   dialog.classList.add('review');
   dialog.innerHTML = html`<form>
     <h2 id="ask-title">${checking ? 'Verify removal' : 'Approve a reference photo'}</h2>
@@ -70,14 +71,14 @@ export function reviewPhotos(dialog, b, removing, saved) {
   const confirm = find('[data-confirm]'), undo = find('[data-undo]'), file = find('#site-file');
   dialog.addEventListener('close', () => {
     version++;
-    tapper?.destroy();
+    marker?.destroy();
     dialog.classList.remove('review');
   }, { once: true });
   dialog.showModal();
 
   async function choose(chosen) {
     const current = ++version;
-    tapper?.destroy();
+    marker?.destroy();
     proof = original = corners = null;
     confirm.hidden = true;
     confirm.replaceChildren();
@@ -106,10 +107,12 @@ export function reviewPhotos(dialog, b, removing, saved) {
         await img.decode();
         if (version !== current) return;
         original = { id, width: img.naturalWidth, height: img.naturalHeight, url: img.src };
-        tapper = createTapper(area, original, { cornersOnly: true, onChange(points, next) {
-          undo.hidden = !Object.keys(points).length;
+        marker = createMarker(area, original, { cornersOnly: true, onChange(now) {
+          const { points, next, state } = now;
+          undo.hidden = state === 'looking' || !Object.keys(points).length;
+          undo.textContent = state === 'found' ? 'Wrong board' : 'Undo last point';
           wrong.textContent = '';
-          guide.textContent = next?.label ?? 'Check the outline. Drag a corner to adjust it.';
+          guide.textContent = state === 'found' ? 'Check the outline. Drag a corner to adjust it.' : advice(now)[0];
           corners = next ? null : STEPS.slice(0, 4).map(({ key }) => [points[key][0] / original.width, points[key][1] / original.height]);
         } });
       }
@@ -122,7 +125,7 @@ export function reviewPhotos(dialog, b, removing, saved) {
   file.onchange = () => { if (file.files.length) choose(file.files[0]); };
   file.onclick = () => { file.value = ''; };
   find('[data-latest]')?.addEventListener('click', () => { file.value = ''; choose(null); });
-  undo?.addEventListener('click', () => tapper?.undo());
+  undo?.addEventListener('click', () => marker?.undo());
   find('form').onsubmit = async (event) => {
     event.preventDefault();
     if (checking ? !proof : !corners) {

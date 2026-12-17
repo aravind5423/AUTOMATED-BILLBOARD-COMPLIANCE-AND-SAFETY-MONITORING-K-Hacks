@@ -7,6 +7,7 @@
 .how li{counter-increment:n;display:flex;gap:16px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)} .how li:last-child{border-bottom:1px solid var(--line)}
 .how li::before{content:counter(n);font-weight:700;font-size:22px;width:20px;text-align:center}
 .ask.card{display:flex;align-items:center;gap:14px} .ask>span{flex:1} .ask span span{display:block}
+.twin{display:flex;gap:6px} .twin .btn{flex:1;padding:8px 4px}
 .prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px}
 
 /* Result: photo, then the answer, then the evidence */

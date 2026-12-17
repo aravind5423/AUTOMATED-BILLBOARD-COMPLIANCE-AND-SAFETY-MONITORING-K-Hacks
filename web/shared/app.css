@@ -95,4 +95,7 @@ textarea{min-height:104px;resize:vertical}
 /* Photo tapping */
 .tapper{position:relative;background:#14110e;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .tapper canvas{display:block;width:100%;cursor:crosshair}
+/* A light passes over the photo while the board is being found */
+.tapper.waiting::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,#fff0 35%,#fff6 50%,#fff0 65%) 0 0/300% 100%;animation:pass 1.6s linear infinite}
+@keyframes pass{from{background-position:120% 0}to{background-position:-20% 0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

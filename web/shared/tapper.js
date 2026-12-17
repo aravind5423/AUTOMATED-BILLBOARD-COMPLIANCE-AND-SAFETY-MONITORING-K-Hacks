@@ -32,6 +32,7 @@ export function createTapper(host, photo, { points: saved = {}, cornersOnly = fa
   const pen = canvas.getContext('2d');
   const image = new Image();
   let scale = 1, held = null, active = null, finger = null;
+  let swiped = null, box = null; // swiped is who to tell about a swipe, while we wait for one
 
   const next = () => steps.find((s) => !points[s.key]) ?? null;
   const changed = () => { draw(); onChange({ ...points }, next()); };
@@ -80,6 +81,7 @@ export function createTapper(host, photo, { points: saved = {}, cornersOnly = fa
       pen.lineWidth = 3; pen.strokeStyle = '#fff'; pen.stroke();
       pen.lineWidth = 1; pen.strokeStyle = '#211a14'; pen.stroke();
     }
+    if (box) line([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], true);
     if (held && finger) lens(...points[held]);
   }
 
@@ -110,8 +112,13 @@ export function createTapper(host, photo, { points: saved = {}, cornersOnly = fa
     Math.min(photo.width, Math.max(0, x / scale)), Math.min(photo.height, Math.max(0, y / scale))];
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (held) return; // ignore a second finger
+    if (held || box) return; // ignore a second finger
     finger = at(e);
+    if (swiped) {
+      box = [...inside(finger), ...inside(finger)];
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     let best = null, gap = NEAR;
     for (const { key } of steps) {
       if (!points[key]) continue;
@@ -126,14 +133,22 @@ export function createTapper(host, photo, { points: saved = {}, cornersOnly = fa
     draw();
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (box) { box.splice(2, 2, ...inside(at(e))); draw(); return; }
     if (!held) return;
     finger = at(e);
     points[held] = inside(finger);
     draw();
   });
   const release = () => { if (held) { held = finger = null; changed(); } };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerup', () => {
+    if (!box) { release(); return; }
+    const done = box;
+    box = null;
+    draw();
+    // A tap is not a swipe.
+    if (Math.min(Math.abs(done[2] - done[0]), Math.abs(done[3] - done[1])) * scale > 16) { const tell = swiped; swiped = null; tell(done); }
+  });
+  canvas.addEventListener('pointercancel', () => { box = null; release(); draw(); });
 
   canvas.addEventListener('keydown', (e) => {
     const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -160,11 +175,23 @@ export function createTapper(host, photo, { points: saved = {}, cornersOnly = fa
     const last = steps.filter((s) => points[s.key]).pop();
       if (last) { delete points[last.key]; active = null; changed(); }
     },
+    /** Replace every point at once. */
+    set(now) {
+      for (const key of Object.keys(points)) delete points[key];
+      Object.assign(points, now);
+      active = null;
+      swiped = null;
+      changed();
+    },
+    /** Take the next drag as a box around the board, in photo pixels. Null goes back to points. */
+    swipe(tell) { swiped = tell; box = null; draw(); },
+    /** Show that something is being worked out. */
+    wait(on) { host.classList.toggle('waiting', on); },
     destroy() { watch.disconnect(); host.replaceChildren(); host.classList.remove('tapper'); },
   };
 }
 
-/** What the API needs to turn taps into metres. */
+/** What the API needs to turn points into metres. */
 export const measureRequest = (photo, points, scale, metres) => ({
   ...points, image_width: photo.width, image_height: photo.height, f35_mm: photo.f35_mm, scale, metres,
 });

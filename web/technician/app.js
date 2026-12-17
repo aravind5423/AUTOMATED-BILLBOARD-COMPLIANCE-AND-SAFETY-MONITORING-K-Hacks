@@ -6,7 +6,8 @@ import {
   $, $$, KINDS, PROBLEMS, api, busy, day, html, icon, metres, photoUrl, raw, size, stateIcon, stateTag,
   toast, uploadPhoto, when, whereAmI,
 } from '/shared/app.js';
-import { STEPS as POINTS, createTapper, measureRequest } from '/shared/tapper.js';
+import { advice, canUndo, createMarker } from '/shared/outline.js';
+import { STEPS as POINTS, measureRequest } from '/shared/tapper.js';
 import { FRAMES } from '/shared/structure.js';
 
 const app = $('#app');
@@ -433,7 +434,7 @@ function photoScreen({ id, d, set, next, frame }) {
         empty: html`<button class="btn main" id="take">${i('camera')}Take a photo</button><button class="btn plain" id="without">I cannot take a photo</button>`,
         sending: html`<button class="btn main" aria-busy="true"><span class="wait" aria-hidden="true"></span>Sending the photo</button>`,
         failed: html`<button class="btn main" id="send">Send it again</button><button class="btn plain" id="without">Carry on without a photo</button>`,
-        ready: html`<button class="btn main" id="on">Mark the corners</button>`,
+        ready: html`<button class="btn main" id="on">Measure this photo</button>`,
       }[state],
     });
     for (const button of ['#take', '#retake']) $(button)?.addEventListener('click', () => $('#camera').click());
@@ -454,8 +455,8 @@ function photoScreen({ id, d, set, next, frame }) {
     try {
       const photo = await uploadPhoto(file);
       // Corners belong to the old photo, so they go with it.
-      keep(id, { photo, points: {}, measured: null, noPhoto: false, noSize: false });
-      if (me === screenNo) { d = draftOf(id); draw('ready'); }
+      keep(id, { photo, points: {}, outlined: false, measured: null, noPhoto: false, noSize: false });
+      if (me === screenNo) next('corners'); // the board is found there, so nothing to ask first
     } catch (error) {
       if (me === screenNo) draw('failed', error.offline ? 'No signal. Move to a spot with signal and send it again, or carry on without a photo.' : error.message);
     }
@@ -477,35 +478,38 @@ function pointsProblem(p) {
 
 function cornersScreen({ d, set, next, frame }) {
   const me = screenNo;
-  let points = d.points, todo = null, tapper = null;
+  let points = d.points, todo = null, marker = null, state = '';
   screen({
     title: 'Corners', ...frame,
     body: html`<div class="ask"><h1 class="grow" id="say" aria-live="polite">Loading the photo</h1><div id="guide"></div></div>
       <div class="edge"><div id="photo"><div class="bone" style="--h:280px"></div></div></div>
       ${alertBox('point-error')}
-      <p class="soft" id="tip">Press and slide to see the spot up close, then let go.</p>`,
+      <p class="soft" id="tip"></p>`,
     actions: html`<button class="btn main" id="on">Use these points</button>
-      <div class="twin"><button class="btn plain" id="undo">${i('undo', 20)}Undo</button><button class="btn plain" id="skip">I cannot measure it</button></div>`,
+      <div class="twin"><button class="btn plain" id="undo">${i('undo', 20)}Undo</button><button class="btn plain" id="other">Mark it by hand</button><button class="btn plain" id="skip">Skip</button></div>`,
   });
   const picture = new Image();
   const load = () => { picture.src = photoUrl(d.photo.id); };
   picture.onload = () => {
     if (me !== screenNo) return;
-    tapper = createTapper($('#photo'), { ...d.photo, url: picture.src }, {
-      points,
-      onChange(now, step) {
-        const moved = JSON.stringify(now) !== JSON.stringify(points);
-        points = now; todo = step;
-        if (moved) set({ points, measured: null, noSize: false });
-        $('#say').textContent = step ? step.label : 'Check that each point is in place';
-        $('#guide').innerHTML = guide(points, step?.key);
-        $('#tip').textContent = step ? 'Press and slide to see the spot up close, then let go.' : 'Drag any point that is off. Small slips change the size.';
-        const wrong = step ? null : pointsProblem(points);
+    marker = createMarker($('#photo'), { ...d.photo, url: picture.src }, {
+      points, outlined: d.outlined,
+      onChange(now) {
+        const moved = JSON.stringify([now.points, now.outlined]) !== JSON.stringify([points, Boolean(draftOf(d.job.id).outlined)]);
+        ({ points, next: todo, state } = now);
+        if (moved) set({ points, outlined: now.outlined, measured: null, noSize: false });
+        const [say, tip] = advice(now);
+        $('#say').textContent = say;
+        $('#guide').innerHTML = state === 'found' || state === 'hand' ? guide(points, todo?.key) : '';
+        $('#tip').textContent = tip;
+        $('#undo').hidden = !canUndo(now);
+        $('#other').textContent = state === 'found' ? 'Wrong board' : state === 'hand' ? 'Find it for me' : 'Mark it by hand';
+        const wrong = todo || !Object.keys(points).length ? null : pointsProblem(points);
         complain('#point-error', wrong);
         $('#tip').hidden = Boolean(wrong);
       },
     });
-    leave = () => tapper.destroy();
+    leave = () => marker.destroy();
   };
   picture.onerror = () => {
     if (me !== screenNo) return;
@@ -515,11 +519,14 @@ function cornersScreen({ d, set, next, frame }) {
   };
   load();
   $('#undo').addEventListener('click', () => {
-    if (Object.keys(points).length) tapper?.undo(); else toast('There is nothing to undo yet');
+    if (Object.keys(points).length) marker?.undo();
   });
+  $('#other').addEventListener('click', () => (state === 'found' || state === 'hand' ? marker?.swipe() : marker?.byHand()));
   $('#skip').addEventListener('click', () => { set({ noSize: true, measured: null }); next(); });
   $('#on').addEventListener('click', () => {
-    if (!tapper) return complain('#point-error', 'Wait for the photo to load first.');
+    if (!marker) return complain('#point-error', 'Wait for the photo to load first.');
+    if (state === 'looking') return complain('#point-error', 'Still finding the board. Wait a moment, or mark it by hand.');
+    if (state === 'swipe') return complain('#point-error', 'Swipe across the board first, or mark it by hand.');
     if (todo) return complain('#point-error', `${plural(POINTS.length - Object.keys(points).length, 'point')} still to mark. ${todo.label}.`);
     const wrong = pointsProblem(points);
     if (wrong) return complain('#point-error', wrong);
