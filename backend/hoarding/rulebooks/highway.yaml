@@ -1,0 +1,14 @@
+# National Highways. Ministry of Road Transport and Highways.
+# TODO: read the full circular and IRC:46 before adding distance limits. We have only
+# seen an extract of the circular, so the one rule here asks for review on exceptions.
+zone: highway
+title: MoRTH circular on advertisement hoardings
+source: https://morth.gov.in/sites/default/files/Removal_of_Advertisement_hoarding_on_the_National_Highways_within.pdf
+
+rules:
+  - id: right-of-way
+    clause: MoRTH circular of 16 May 2002, as restated
+    summary: No advertisement hoardings inside the highway's right of way. Public
+      information signs and temporary local event notices are exceptions.
+    kind: must_be_false
+    fact: inside_right_of_way

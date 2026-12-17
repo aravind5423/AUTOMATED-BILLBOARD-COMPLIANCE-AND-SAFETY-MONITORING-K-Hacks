@@ -1,0 +1,69 @@
+# Tamil Nadu Urban Local Bodies Rules, 2023. Chapter X, Part I: Hoardings.
+# In force from 13 April 2023. Printed gazette pages 341 to 349.
+#
+# Summaries are in our own words. Read the gazette before quoting a clause in a notice.
+# Scope: Category 1 large displays standing on the ground (billboards and unipoles).
+# Rooftop boards follow rule 326(4) as amended in January 2025 and are not encoded.
+zone: urban
+title: Tamil Nadu Urban Local Bodies Rules, 2023
+source: https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf
+
+rules:
+  - id: size-by-road
+    clause: Rule 322(1), Table, Category 1
+    summary: Board size is capped by the width of the road it faces.
+    kind: size_by_road
+    # "over" is exclusive and "upto" is inclusive, in metres.
+    bands:
+      - {over: 9, upto: 15, width: 8, height: 4}
+      - {over: 15, upto: 30, width: 10, height: 4.5}
+      - {over: 30, upto: null, width: 12, height: 6}
+
+  - id: top-height
+    clause: Rule 326(4)
+    summary: The top of the board may be at most 10 m above the ground.
+    kind: max_top
+    limit: 10
+
+  - id: site-protected
+    clause: Rule 325
+    summary: No hoardings at protected sites. The municipality may allow exceptions.
+    kind: banned_site
+    sites: [national_park, forest, water_body, historical_monument, cremation_ground,
+            graveyard, ruins, world_heritage_site, place_of_worship]
+
+  - id: site-road
+    clause: Rule 326(8)
+    summary: No large hoardings on medians, traffic islands or footpaths.
+    kind: banned_site
+    sites: [median, traffic_island, diverging_carriageway, footpath]
+
+  - id: double-decker
+    clause: Rule 326(3)
+    summary: Boards may not be stacked one above another.
+    kind: must_be_false
+    fact: double_decker
+
+  - id: unipole-overhang
+    clause: Rule 326(7)
+    summary: A single pole board may not hang over a pavement or road.
+    kind: must_be_false
+    fact: unipole_overhangs_road
+
+  - id: covers-sign
+    clause: Rule 326(26)
+    summary: A board may not cover a traffic sign.
+    kind: must_be_false
+    fact: covers_traffic_sign
+
+  - id: licence-shown
+    clause: Rule 326(35)
+    summary: Licensee, licence number, validity and contact must be shown on the board.
+    kind: must_be_true
+    fact: licence_displayed
+
+  - id: stability-certificate
+    clause: Rule 320
+    summary: The application needs a structural engineer's stability certificate.
+    kind: must_be_true
+    fact: has_stability_certificate
