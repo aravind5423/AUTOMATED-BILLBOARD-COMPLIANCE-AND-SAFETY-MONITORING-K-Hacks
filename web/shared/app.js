@@ -57,10 +57,17 @@ export async function busy(button, words, task) {
 export const STATES = {
   breaks_rule: 'Breaks a rule', needs_technician: 'Needs a technician', wind_risk: 'At risk in this wind',
   not_registered: 'Not registered', trees: 'Tree reviews', ok: 'No problem found',
-  unknown: 'Not checked', removed: 'Taken down', closed: 'Closed',
+  request: 'New request', unknown: 'Not checked', removed: 'Taken down', closed: 'Closed',
 };
 export const stateTag = (state, words = STATES[state]) =>
   html`<span class="state" style="--c:var(--${state})">${raw(stateIcon(state))}<span>${words}</span></span>`;
+
+/** How a request for a new board stands, as [state shape, words]. */
+export const ANSWERS = {
+  new: ['request', 'Waiting for an answer'], changes: ['needs_technician', 'Changes asked for'],
+  granted: ['ok', 'Permission granted'], refused: ['breaks_rule', 'Permission refused'],
+};
+export const APPLICANTS = { person: 'Individual', agency: 'Agency', organisation: 'Organisation' };
 
 export const PROBLEMS = [
   ['torn', 'Torn sheet'], ['rusted', 'Rusted frame'], ['leaning', 'Leaning'], ['loose', 'Parts hanging loose'],

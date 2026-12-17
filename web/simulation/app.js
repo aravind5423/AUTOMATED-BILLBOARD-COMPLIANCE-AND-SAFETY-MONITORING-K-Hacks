@@ -1,13 +1,14 @@
 // Street simulation: pick a storm, choose where the wind comes from, and watch what one board does.
-import { $, $$, api, html, icon, metres, raw, size as bySize, stateIcon, stateTag } from '/shared/app.js';
+import { $, $$, api, busy, html, icon, metres, raw, size as bySize, stateIcon, stateTag, toast } from '/shared/app.js';
 import { atBoard } from './flow.js';
 import { FRAMES } from '/shared/structure.js';
 import { vehicleCheck } from './traffic.js';
-import { offlineReport, printStyle, report } from './report.js';
+import { showReport } from '/shared/report.js';
+import { report } from './report.js';
 import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
 
 const query = new URLSearchParams(location.search);
-const wanted = query.get('board');
+const wanted = query.get('board'), request = query.get('request');
 const side = $('#side'), say = (words) => { $('#say').textContent = words; };
 const MOST = 220; // km/h, the end of every wind scale
 const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
@@ -19,12 +20,14 @@ const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', fal
 const plain = (name) => name.replace(/\s*\(.*\)/, '').replace(/\s*-\s*/g, ' ');
 
 let board, street, wind, scene, choices, sample, forecast;
+let tests = []; // storms suggested for the place of a planned board
 // Inputs to the current scenario. The register is never edited by this viewer.
 const s = { storm: null, peak: 60, from: 0, rain: 0, when: '', strength: 100, size: 'now', custom: null, supposed: 110 };
 let flow = null, effect = 1, outcome = null, run = null;
 let original;
-const supportSource = () => street.facing !== original.facing || s.frame !== original.frame ? 'Scenario' : board.structure ? 'Technician visit' : 'Assumed';
-const massSource = () => s.mass !== original.mass ? 'Scenario' : board.structure?.mass_kg ? 'Technician visit' : 'Example';
+const supplied = () => board.planned ? 'Applicant' : 'Technician visit';
+const supportSource = () => street.facing !== original.facing || s.frame !== original.frame ? 'Scenario' : board.structure ? supplied() : 'Assumed';
+const massSource = () => s.mass !== original.mass ? 'Scenario' : board.structure?.mass_kg ? supplied() : 'Example';
 
 /* ---------- The board as numbers ---------- */
 
@@ -38,7 +41,7 @@ function work() {
   const share = load(s.peak * boost, square, street.facing, s.from);
   outcome = {
     size, cert, known, square, grip, boost, towards, under, share, fails: square / Math.sqrt(grip) / boost,
-    level: share >= 1 ? 'falls' : share >= 0.64 ? 'risk' : share >= 0.36 ? 'watch' : 'stands',
+    level: share >= 1 ? 'falls' : share >= 0.64 ? 'risk' : share >= 0.36 && !board.planned ? 'watch' : 'stands',
   };
   return outcome;
 }
@@ -83,9 +86,9 @@ const WORDS = {
 };
 function verdict(o) {
   const [state, words] = WORDS[o.level], at = Math.min(100, s.peak / MOST * 100), end = Math.min(100, o.fails / MOST * 100);
-  const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
+  const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${board.planned ? 'the load it is designed for' : o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
   return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${o.known ? words : `${words}, if we suppose right`}</span></p>
-    <p class="soft small">${s.storm === 'forecast' ? 'Local forecast' : s.storm ? 'Practice storm' : 'Custom projection'} · ${s.when.replace('T', ' ')} IST</p>
+    <p class="soft small">${s.storm === 'forecast' ? 'Local forecast' : test() ? 'Suggested test' : s.storm ? 'Practice storm' : 'Custom projection'} · ${s.when.replace('T', ' ')} IST</p>
     <p>${first} ${o.level === 'falls' ? `It gives way at about ${Math.round(o.fails)} km/h.` : ''}</p>
     <div class="gauge" role="img" aria-label="Storm peak ${s.peak} km/h. Expected to fall at ${Math.round(o.fails)} km/h." style="--watch:${end * 0.6}%;--risk:${end * 0.8}%;--fall:${end}%">
       <div class="track"></div><i style="left:${at}%"></i><span class="a" style="left:${Math.max(13, Math.min(87, at))}%">Peak ${s.peak}</span>
@@ -111,8 +114,8 @@ function hits(o) {
 const facts = (o) => [
   ['Width', metres(o.size.width)], ['Height', metres(o.size.height)], ['Gap below', metres(o.size.gap)],
   ['Top of the board', metres(o.size.gap + o.size.height)], ['Area', `${Math.round(o.size.width * o.size.height)} sq m`],
-  o.known && ['Licensed size', bySize(o.cert.width, o.cert.height)], o.known && ['Certified for', `${o.cert.wind} km/h`],
-  o.known && ['Load against its licence', `${(tipping(o.size.width, o.size.height, o.size.gap) / tipping(o.cert.width, o.cert.height, o.cert.gap)).toFixed(1)} times`],
+  o.known && [board.planned ? 'Planned size' : 'Licensed size', bySize(o.cert.width, o.cert.height)], o.known && [board.planned ? 'Designed for' : 'Certified for', `${o.cert.wind} km/h`],
+  o.known && [board.planned ? 'Load against the plan' : 'Load against its licence', `${(tipping(o.size.width, o.size.height, o.size.gap) / tipping(o.cert.width, o.cert.height, o.cert.gap)).toFixed(1)} times`],
   ['Faces', `${street.facing}° ${compass(street.facing)}`],
   ['Support model', supportSource()], ['Mass source', massSource()],
 ].filter(Boolean);
@@ -126,8 +129,14 @@ function useHour(hour) {
   s.rain = hour.precipitation_mm;
   s.from = hour.from == null ? worstFrom() : Math.round(hour.from) % 360;
 }
+const test = () => tests.find(t => t.id === s.storm);
 function preset(id) {
   if (id === 'forecast') return useHour(peakHour());
+  const suggested = tests.find(t => t.id === id);
+  if (suggested) {
+    Object.assign(s, { storm: id, peak: suggested.gust, from: suggested.from ?? worstFrom(), rain: suggested.rain });
+    return;
+  }
   s.storm = id;
   s.peak = wind.storms.find(x => x.id === id).gust;
   s.from = worstFrom();
@@ -156,17 +165,18 @@ function drawSide(list) {
   const peak = peakHour();
   const storms = [
     ...(peak ? [{ id: 'forecast', name: 'Forecast peak', gust: peak.gust }] : []),
-    ...wind.storms,
+    ...tests, ...wind.storms.filter(x => !tests.length || x.id === 'severe'),
   ];
   side.innerHTML = String(html`
-    <div class="homeward"><a href="/corporation/#board-${encodeURIComponent(board.id)}">${raw(icon('back', 20))}Dashboard</a>
-      <label class="sr" for="which">Board</label><select id="which">${list.map((b) => html`<option value="${b.id}" ${b.id === board.id ? raw('selected') : ''}>${b.id}, ${b.street ?? b.zone_name}</option>`)}</select></div>
+    <div class="homeward"><a href="/corporation/#${board.planned ? 'request' : 'board'}-${encodeURIComponent(board.id)}">${raw(icon('back', 20))}${board.planned ? 'Request' : 'Dashboard'}</a>
+      <label class="sr" for="which">${board.planned ? 'Request' : 'Board'}</label><select id="which">${list.map((b) => html`<option value="${b.id}" ${b.id === board.id ? raw('selected') : ''}>${b.id}, ${b.street ?? b.zone_name}</option>`)}</select></div>
     <section class="stack" style="--gap:6px"><h1>${board.street ?? 'Unregistered board'}</h1>
-      <p class="soft">${board.id}, ${board.zone_name}</p><p class="row small" style="--gap:8px"><span class="soft">On record</span>${stateTag(board.state)}</p>
-      <p class="note small">${sample ? 'Simulated billboard on a real street. Its location and records are examples.' : 'Check the site and drawings before relying on this model.'}</p></section>
+      <p class="soft">${board.id}, ${board.zone_name}</p>${!board.planned && html`<p class="row small" style="--gap:8px"><span class="soft">On record</span>${stateTag(board.state)}</p>`}
+      <p class="note small">${board.planned ? 'A planned board on a real street. Nothing stands here yet.' : sample ? 'Simulated billboard on a real street. Its location and records are examples.' : 'Check the site and drawings before relying on this model.'}</p></section>
     <section class="verdict" data-verdict aria-label="Result"></section>
     <section><h2>Storm</h2>
       <div class="storms" role="radiogroup" aria-label="Storm" style="margin-top:10px">${storms.map((x) => html`<label><input type="radio" name="storm" value="${x.id}" data-gust="${x.gust}"><span>${x.name}</span><small>${x.gust} km/h</small></label>`)}</div>
+      ${tests.length > 0 && html`<p class="soft small" style="margin-top:10px" data-why></p>`}
       <div class="stack setup">
         ${peak && html`<label class="field">Local forecast hour<select id="hour"><option value="">Choose an hour</option>
           ${forecast.hours.map(h => html`<option value="${h.at.slice(0, 16)}">${h.at.slice(5, 16).replace('T', ' ')} · ${h.gust} km/h · ${h.precipitation_mm ?? '?'} mm</option>`)}</select></label>`}
@@ -185,7 +195,7 @@ function drawSide(list) {
         <button class="btn plain" style="margin-left:-12px" data-worst>Use the worst side</button></div></div>
       <p class="soft small" style="margin-top:10px" data-street></p></section>
     <section><h2>The board</h2>
-      <div class="seg" role="group" aria-label="Size to test">${[['now', choices.measured ? 'Measured' : choices.licensed ? 'On record' : 'Example'], choices.measured && choices.licensed && ['licensed', 'Licensed'], ['custom', 'Try a size']].filter(Boolean).map(([id, words]) => html`<button type="button" data-size="${id}" aria-pressed="${s.size === id}">${words}</button>`)}</div>
+      <div class="seg" role="group" aria-label="Size to test">${[['now', board.planned ? 'Planned' : choices.measured ? 'Measured' : choices.licensed ? 'On record' : 'Example'], choices.measured && choices.licensed && ['licensed', 'Licensed'], ['custom', 'Try a size']].filter(Boolean).map(([id, words]) => html`<button type="button" data-size="${id}" aria-pressed="${s.size === id}">${words}</button>`)}</div>
       <div data-custom></div>
       <div class="stack setup">
         <label class="field">Ground supports<select id="supports">${Object.entries(FRAMES).map(([id, label]) => html`<option value="${id}" ${id === s.frame && 'selected'}>${label}</option>`)}</select></label>
@@ -193,7 +203,7 @@ function drawSide(list) {
           <label class="field">Face bearing (°)<input id="bearing" type="number" min="0" max="359" required value="${street.facing}"></label>
           <label class="field">Total mass (kg)<input id="mass" type="number" min="10" max="100000" required value="${s.mass}"></label>
         </div>
-        <p class="hint">Measure clockwise from true north. Include the frame in the mass. ${board.structure ? 'Supports recorded on a technician visit.' : 'No survey on file. These are example inputs.'} Edits apply to this simulation only.</p>
+        <p class="hint">Measure clockwise from true north. Include the frame in the mass. ${board.planned ? 'The applicant gave these.' : board.structure ? 'Supports recorded on a technician visit.' : 'No survey on file. These are example inputs.'} Edits apply to this simulation only.</p>
         <button class="btn small" data-reset>Restore original structure</button>
       </div>
       <dl class="facts" data-facts></dl>
@@ -214,10 +224,11 @@ function drawSide(list) {
       <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
     <section class="run">
       <div class="outcome" hidden data-outcome><div class="small" role="status" data-result></div>
-        <button class="btn small" data-report>View report</button></div>
+        <div class="stack" style="--gap:6px"><button class="btn small" data-report>View report</button>
+        ${board.planned && board.open && html`<button class="btn small" data-attach>Attach to request</button>`}</div></div>
       <button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
 
-  $('#which').onchange = (e) => { location.search = `?board=${encodeURIComponent(e.target.value)}`; };
+  $('#which').onchange = (e) => { location.search = `?${board.planned ? 'request' : 'board'}=${encodeURIComponent(e.target.value)}`; };
   for (const r of $$('[name=storm]')) r.onclick = () => { stop(); preset(r.value); askFlow(); };
   $('#hour')?.addEventListener('change', e => {
     const hour = forecast.hours.find(h => h.at.slice(0, 16) === e.target.value);
@@ -258,6 +269,7 @@ function drawSide(list) {
   $('[data-worst]').onclick = () => { s.from = worstFrom(); manual(true); };
   $('[data-run]').onclick = start;
   $('[data-report]').onclick = openReport;
+  $('[data-attach]')?.addEventListener('click', attach);
   turnable($('[data-dial]'));
 }
 const heightWords = () => {
@@ -331,8 +343,9 @@ function update() {
   if ($('#hour')) $('#hour').value = local ? s.when : '';
   const hour = local && forecast.hours.find(h => h.at.startsWith(s.when));
   const source = local ? `Open Meteo grid forecast. Gust and precipitation cover the preceding hour.${hour.from == null ? ' Direction assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`
-    : `${s.storm ? 'Practice storm' : 'Custom projection'}. Changing the time labels the scenario.${!forecast.hours.length ? ' Local forecast unavailable.' : ''}`;
+    : `${test() ? 'Suggested test' : s.storm ? 'Practice storm' : 'Custom projection'}. Changing the time labels the scenario.${!forecast.hours.length ? ' Local forecast unavailable.' : ''}`;
   $('[data-source]').textContent = source;
+  if ($('[data-why]')) $('[data-why]').textContent = test()?.why ?? '';
   $('#peak').max = Math.max(MOST, s.peak);
   $('#gust').value = s.peak;
   $('#peak').value = s.peak;
@@ -347,37 +360,34 @@ function update() {
   if ($('[data-supposed]')) $('[data-supposed]').textContent = `${s.supposed} km/h`;
   $('[data-reach]').textContent = `It could reach ${metres(o.under.reach)} to the ${compass(o.towards)} before meeting ${o.under.contact.type === 'building' ? 'a building' : 'the ground'}. The projected path includes`;
   $('[data-hits]').innerHTML = String(html`${hits(o).map(([i, words]) => html`<li>${raw(icon(i, 22))}<span>${words}</span></li>`)}`);
-  for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${choices.example && s.size === 'now' ? 'example size' : bySize(o.size.width, o.size.height)}`, licence: o.known ? `Licensed ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
+  for (const [name, words] of Object.entries({ width: metres(o.size.width), height: metres(o.size.height), gap: `Gap ${metres(o.size.gap)}`, top: `Top ${metres(o.size.gap + o.size.height)}`, all: `${board.id}, ${choices.example && s.size === 'now' ? 'example size' : bySize(o.size.width, o.size.height)}`, licence: o.known ? `${board.planned ? 'Planned' : 'Licensed'} ${bySize(o.cert.width, o.cert.height)}` : '' })) marks[name].textContent = words;
 }
 
 /* ---------- The run ---------- */
 
-const dialog = $('#report');
-document.head.append(Object.assign(document.createElement('style'), { textContent: printStyle }));
-$('[data-dismiss]').onclick = () => dialog.close();
-$('[data-print]').onclick = () => window.print();
-$('[data-download]').onclick = () => {
-  const file = new Blob([offlineReport(run.report.content)], { type: 'text/html;charset=utf-8' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = `${board.id}-${s.when}-simulation.html`.replace(/[^a-z0-9.-]/gi, '_');
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-};
 function openReport() {
   run.playing = false;
-  $('[data-sheet]').innerHTML = String(run.report.content);
-  dialog.showModal();
-  dialog.scrollTop = 0;
+  showReport(run.report, `${board.id}-${s.when}`);
+}
+/** Send this result to the request it belongs to. The applicant reads it with the answer. */
+async function attach() {
+  const button = $('[data-attach]');
+  const { planned, sample: made, ...body } = run.report;
+  try {
+    await busy(button, 'Attaching', () => api(`/permits/${board.id}/reports`, { body }));
+    button.disabled = true;
+    button.textContent = 'Attached';
+    toast(s.size === 'custom' ? 'Attached. It tests another size than the plan, so the plan itself still needs a test.' : 'Attached to the request.');
+  } catch (e) { toast(e.message); }
 }
 function buildReport() {
-  let source = wind.storms.find(x => x.id === s.storm)?.name ?? 'Custom projection';
+  let source = (test() ?? wind.storms.find(x => x.id === s.storm))?.name ?? 'Custom projection';
   if (s.storm === 'forecast') {
     const hour = forecast.hours.find(h => h.at.startsWith(s.when));
     const fetched = new Date(forecast.updated_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     source = `Open Meteo grid, preceding hour. Updated ${fetched} IST.${hour.from == null ? ' Bearing assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`;
   }
-  const sizeSource = s.size === 'custom' ? 'Scenario' : s.size === 'licensed' || !choices.measured && choices.licensed
+  const sizeSource = s.size === 'custom' ? 'Scenario' : board.planned ? 'As requested' : s.size === 'licensed' || !choices.measured && choices.licensed
     ? 'Licence' : choices.measured ? `Measurement by ${board.measured.by}` : 'Example';
   return report({ board, state: s, run, result: outcome, facing: street.facing, source, sizeSource,
     supports: supportSource(), mass: massSource(), trafficCount: scene.vehicles.length });
@@ -395,6 +405,7 @@ function start() {
   run.report = buildReport();
   $('[data-result]').innerHTML = String(html`<b>${run.report.headline}</b>${run.report.summary}`);
   $('[data-outcome]').hidden = false;
+  if ($('[data-attach]')) Object.assign($('[data-attach]'), { disabled: false, textContent: 'Attach to request' });
   const box = $('#player');
   box.hidden = false;
   box.innerHTML = String(html`<div class="now"><b class="num" data-now></b><b class="num" data-load></b><span class="said" data-said></span></div>
@@ -412,7 +423,6 @@ function start() {
 function stop() {
   run = null;
   $('[data-outcome]').hidden = true;
-  $('[data-sheet]').replaceChildren();
   scene.replay(null);
   $('#player').hidden = true;
   if ($('[data-run] span')) $('[data-run] span').textContent = 'Run the storm';
@@ -500,12 +510,17 @@ function sorry(words, again = true) {
 async function begin() {
   let list;
   try {
-    list = await api('/boards');
+    if (request) {
+      [list, { board, street, tests, forecast }, wind] = await Promise.all([api('/permits'), api(`/permits/${encodeURIComponent(request)}/simulation`), api('/wind')]);
+      list = list.filter((r) => r.state === 'new' || r.code === board.id).map((r) => ({ ...r, id: r.code }));
+    } else list = await api('/boards');
     if (!list.length) { sorry('No boards are available. Open All boards to restore a deleted demo board.', false); return; }
-    const id = wanted ?? (list.some(b => b.id === 'TEY 0142') ? 'TEY 0142' : list[0].id);
-    [board, wind, forecast] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind'),
-      api(`/boards/${encodeURIComponent(id)}/forecast`).catch(() => ({ hours: [] }))]);
-    street = await api(`/boards/${encodeURIComponent(id)}/street`);
+    if (!request) {
+      const id = wanted ?? (list.some(b => b.id === 'TEY 0142') ? 'TEY 0142' : list[0].id);
+      [board, wind, forecast] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind'),
+        api(`/boards/${encodeURIComponent(id)}/forecast`).catch(() => ({ hours: [] }))]);
+      street = await api(`/boards/${encodeURIComponent(id)}/street`);
+    }
   } catch (e) { sorry(e.message); return; }
   const m = board.measured, c = board.certificate;
   const licensed = c && { width: c.width_m, height: c.height_m, gap: c.clear_m };
@@ -532,7 +547,7 @@ async function begin() {
   }
   window.sim = { scene, s, get run() { return run; }, get outcome() { return outcome; } }; // for tests
   s.when = inChennai(new Date());
-  preset(wind.mode === 'practice' ? wind.storm : peakHour() ? 'forecast' : 'vardah');
+  preset(tests.length ? tests.find(t => t.main).id : wind.mode === 'practice' ? wind.storm : peakHour() ? 'forecast' : 'vardah');
   try { loadProjection(); } catch (error) { sorry(error.message, false); return; }
   scene.setSize(sizeNow(), licensed, s.frame);
   drawSide(list);

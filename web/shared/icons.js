@@ -28,6 +28,8 @@ const LINE = {
   tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />',
   filter: '<path d="M2 5h20" /> <path d="M6 12h12" /> <path d="M9 19h6" />',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
+  plus: '<path d="M5 12h14" /> <path d="M12 5v14" />',
+  send: '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /> <path d="m21.854 2.147-10.94 10.939" />',
   rupee: '<path d="m14 20-8-8h4c5.333 0 5.333-8 0-8" /> <path d="M6 4h12" /> <path d="M6 8h12" />',
 };
 
@@ -38,6 +40,7 @@ const STATE = {
   not_registered: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.6 2.6"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/>',
   trees: '<path d="M3 17C2 8 8 3 18 2c0 10-5 15-12 13" fill="currentColor"/><path d="M3 18L11 9" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
   ok: '<circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.2l2.9 2.9 5.6-6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  request: '<rect x="1.5" y="3" width="17" height="14" rx="3" fill="currentColor"/><path d="M10 6.5v7M6.5 10h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
   unknown: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6.5 10h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   closed: '<rect x="2" y="2" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6 10.2l2.8 2.8L14 7.4" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   removed: '<rect x="2" y="2" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6 10h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',

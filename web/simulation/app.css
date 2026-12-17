@@ -4,14 +4,9 @@ body{font-size:16px}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .setup :is(input,select,.field){min-width:0;width:100%;font-size:16px}
 #gust{width:104px;padding:6px 8px;min-height:40px;text-align:right}
-#report{padding:0;width:min(850px,96vw);max-height:92dvh;border:0;border-radius:var(--round);background:var(--page);color:var(--ink);box-shadow:var(--shadow)}
-#report::backdrop{background:#28190780}
-#report nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;top:0;background:var(--page);padding:12px;border-bottom:1px solid var(--line)}
-#report [data-dismiss]{margin-left:auto}
 .outcome{margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .outcome button.btn{width:auto;flex:none}
 .outcome b{display:block}
-@media(max-width:460px){#report nav{gap:2px;padding:6px}#report nav .btn{padding:8px;font-size:14px}}
 .sim{display:grid;grid-template-columns:minmax(0,1fr) 392px;height:100dvh}
 .stage{position:relative;overflow:hidden;background:linear-gradient(#cfe1ec,#e9eeea 46%,#f7f1e3 78%)}
 #scene,#scene canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;outline-offset:-4px}
