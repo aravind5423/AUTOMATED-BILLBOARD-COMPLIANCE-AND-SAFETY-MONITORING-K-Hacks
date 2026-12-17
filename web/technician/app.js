@@ -336,7 +336,8 @@ function drawJob(job) {
           <p class="soft small">${cert ? `Gap below ${metres(cert.clear_m)}` : 'No record was found'}</p></div>
         <div><p class="soft">Last measured</p><p class="big num">${m ? size(m.width_m.value, m.height_m.value) : 'Not yet'}</p>
           <p class="soft small">${m ? measuredBy(m) : 'You will measure it'}</p></div></section>
-      ${b.photo && html`<figure class="stack" style="--gap:8px;margin:0"><img class="shot" src="${photoUrl(b.photo)}" alt="Latest photo of the board"><figcaption class="soft small">Latest photo</figcaption></figure>`}
+      ${job.reference && html`<figure class="stack" style="--gap:8px;margin:0"><img class="shot" style="object-fit:contain" src="${photoUrl(job.reference.photo_id)}" alt="Approved site view"><figcaption class="soft">Match this view for the tree check. Include the same buildings and trees.</figcaption></figure>`}
+      ${b.photo && b.photo !== job.reference?.photo_id && html`<figure class="stack" style="--gap:8px;margin:0"><img class="shot" src="${photoUrl(b.photo)}" alt="Latest photo of the board"><figcaption class="soft small">Latest photo</figcaption></figure>`}
       <section class="card"><dl class="lines">
         <div><dt>Type</dt><dd>${KINDS[b.kind] ?? 'Board'}</dd></div>
         ${b.licensee && html`<div><dt>Owner</dt><dd>${b.licensee}</dd></div>`}
@@ -347,7 +348,9 @@ function drawJob(job) {
     actions: draft ? html`<button class="btn main" id="start">Carry on with the visit</button><button class="btn plain" id="over">Start again</button>`
       : html`<button class="btn main" id="start">Start the visit</button>`,
   });
-  $('.shot')?.addEventListener('error', (e) => e.target.closest('figure').remove());
+  for (const shot of $$('.shot')) shot.addEventListener('error', () => {
+    shot.closest('figure').textContent = 'The saved photo could not load. Check your connection.';
+  });
   $('#start').addEventListener('click', () => {
     if (!draft) newDraft(job);
     go(`#job-${job.id}-${draftOf(job.id).step}`);
@@ -694,6 +697,8 @@ function placeScreen({ d, set, next, edit, frame }) {
   });
 }
 
+const permits = { yes: 'Yes', no: 'No', unknown: 'Not checked' };
+
 function damageScreen({ d, set, next, edit, frame }) {
   screen({
     title: 'Damage', ...frame,
@@ -701,11 +706,21 @@ function damageScreen({ d, set, next, edit, frame }) {
       <fieldset class="field" style="gap:10px"><legend class="sr">Damage</legend>
         ${PROBLEMS.map(([key, label]) => html`<label class="choice"><input type="checkbox" name="damage" value="${key}" ${d.problems.includes(key) && 'checked'}><span>${label}</span></label>`)}</fieldset>
       <p class="note row" id="loose" role="status" hidden></p>
+      <section class="card">
+        <fieldset class="question"><legend>Is there a Green Committee permit for any tree work?</legend>
+          <p class="hint">Choose Not checked if you cannot verify this.</p>
+          <div class="three">${Object.entries(permits).map(([value, label]) => html`<label class="${value === 'unknown' && 'unsure'}">
+            <input type="radio" name="permit" value="${value}" ${(d.green_permit ?? 'unknown') === value && 'checked'}>${label}</label>`)}</div>
+        </fieldset>
+        <label class="choice"><input type="checkbox" id="storm-damage" ${d.storm_damage && 'checked'}>I see signs of storm damage to trees</label>
+      </section>
       <div class="field"><label for="notes">Notes</label><p class="hint" id="notes-hint">Anything else the office should know. You can leave it empty.</p>
         <textarea id="notes" maxlength="2000" aria-describedby="notes-hint">${d.notes}</textarea></div>`,
     actions: html`<button class="btn main" id="on">${edit ? 'Save the damage' : 'Check your answers'}</button>`,
   });
   const boxes = $$('[name=damage]');
+  for (const input of $$('[name=permit]')) input.onchange = () => set({ green_permit: input.value });
+  $('#storm-damage').onchange = (e) => set({ storm_damage: e.target.checked });
   const warn = () => {
     const box = $('#loose'), loose = boxes.some((b) => b.checked && b.value === 'loose');
     box.hidden = !loose;
@@ -725,6 +740,7 @@ function visitBody(d) {
   const far = lengthFrom(d.distance), sized = d.photo && !d.noSize && allPoints(d) && far;
   return {
     technician: saved.get('name'), photo_id: d.photo?.id ?? null,
+    green_permit: d.green_permit ?? 'unknown', storm_damage: Boolean(d.storm_damage),
     points: sized ? measureRequest(d.photo, d.points, 'ground_distance', far) : null,
     problems: d.problems, facts: Object.fromEntries(factsFor(d).map(([key]) => [key, d.facts[key] ?? null])),
     site: d.site, road_width_m: lengthFrom(d.road), notes: d.notes.trim(),
@@ -747,6 +763,8 @@ function reviewScreen({ id, d, frame }) {
       ${part('Place', 'place', html`<dl class="lines">${line('Stands on', siteName(d.site) ?? 'Not answered')}${line('Road width', body.road_width_m ? metres(body.road_width_m) : 'Not measured')}</dl>`)}
       ${part('Damage', 'damage', html`${d.problems.length ? html`<ul class="why">${PROBLEMS.filter(([k]) => d.problems.includes(k)).map(([, label]) => html`<li>${i('alert', 22)}<span>${label}</span></li>`)}</ul>` : html`<p>None marked</p>`}
         ${body.notes && html`<p class="soft" style="margin-top:14px">Notes</p><p class="words">${body.notes}</p>`}`)}
+      ${part('Trees', 'damage', html`<dl class="lines">${line('Green Committee permit', permits[body.green_permit])}
+        ${line('Storm damage', body.storm_damage ? 'Seen' : 'Not marked')}</dl>`)}
       <p class="soft">This visit goes in under the name ${saved.get('name')}.</p>
       ${alertBox('finish-error')}`,
     actions: html`<button class="btn main" id="finish">Finish the visit</button>`,
@@ -792,6 +810,10 @@ function showDone(id) {
       <div class="mark">${waiting ? i('offline', 36) : i('check', 40)}</div>
       <div class="lead"><h1>${waiting ? 'Visit saved on this phone' : 'Visit finished'}</h1>
         <p class="soft">${street(board)}, ${board.id}</p></div>
+      ${board.greenery && html`<div class="card stack" style="--gap:8px"><h2>Tree check</h2>
+        <p>${board.greenery.status === 'unknown' ? `Could not compare photos. ${board.greenery.reason}.`
+          : board.greenery.status === 'loss' ? 'A patch of green is missing from this view.' : 'No large patch of green is missing.'}</p>
+        ${board.tree_review && stateTag('trees', board.tree_review.status === 'flagged' ? 'Tree review open' : 'Permit check needed')}</div>`}
       ${waiting ? html`<div class="note stack" style="--gap:6px"><p class="strong">${plural(unsent().length, 'visit')} not sent yet</p><p>There is no signal. It will be sent when this page is open and the signal is back.</p></div>`
         : html`<div class="card stack" style="--gap:8px"><p class="soft">The record now says</p><div style="font-size:20px">${stateTag(board.state)}</div><p>${board.state_why}</p></div>`}
     </div>`,
