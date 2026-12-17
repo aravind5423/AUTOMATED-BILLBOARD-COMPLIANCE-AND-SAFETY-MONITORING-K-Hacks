@@ -6,7 +6,7 @@ import { drawing } from '/shared/drawing.js';
 import { showReport } from '/shared/report.js';
 import { areas } from './areas.js';
 import * as asked from './requests.js';
-import { evidence, greenTag, reviewPhotos, trees, treeTag } from './evidence.js';
+import { editTrees, evidence, greenTag, reviewPhotos, treeDue, trees, treeTag } from './evidence.js';
 import { askReason, fromSpace, patchOnMap } from './greenery.js';
 
 const EVERY = 30000;
@@ -54,8 +54,8 @@ const atRisk = (b) => gust(b)?.level === 'at_risk';
 const practising = () => air?.mode === 'practice';
 const windWhy = (b) => `${practising() ? 'Practice. ' : ''}${gust(b).why}`;
 const stateNeeds = (b) => NEEDS_OFFICER.includes(b.state);
-const needsOfficer = (b) => stateNeeds(b) || atRisk(b) || Boolean(b.tree_review);
-const inGroup = (b, group) => group === 'trees' ? Boolean(b.tree_review) : group === 'wind_risk' ? atRisk(b) : b.state === group;
+const needsOfficer = (b) => stateNeeds(b) || atRisk(b) || Boolean(b.tree_review) || treeDue(b);
+const inGroup = (b, group) => group === 'trees' ? Boolean(b.tree_review) || treeDue(b) : group === 'wind_risk' ? atRisk(b) : b.state === group;
 const why = (b) => (b.urgent ? 'Urgent. Parts hanging loose' : b.state_why);
 const place = (b) => b.street ?? b.zone_name;
 const natural = new Intl.Collator('en', { numeric: true }).compare;
@@ -130,7 +130,7 @@ function announce(fresh) {
   if (fresh.length) toast(fresh.length === 1 ? `New request from ${fresh[0].name}, ${fresh[0].street ?? fresh[0].zone_name}` : `${fresh.length} new requests`);
 }
 
-const markOf = (b) => b.code ? JSON.stringify([b.state, b.revision, b.reports]) : JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last, b.tree_review]);
+const markOf = (b) => b.code ? JSON.stringify([b.state, b.revision, b.reports]) : JSON.stringify([b.state, b.state_why, b.reports, b.notice_at, b.notice_received_on, b.photo, b.job?.id, b.job?.reasons, b.last, b.tree_review, b.tree_plan]);
 
 async function refresh() {
   const mine = ++newest;
@@ -879,6 +879,10 @@ document.addEventListener('click', (event) => {
     showReport({ ...r.reports[on.dataset.sheet].data, planned: true }, r.code);
   }
   else if (hit('reference')) ask('reference');
+  else if (hit('trees')) {
+    const b = full.get(here.id);
+    editTrees(el.ask, b, async () => { toast('Trees saved'); await readBoard(b.id); await refresh(); });
+  }
   else if (hit('tree-layer')) filterTrees(!treesOnly);
   else if ((on = hit('draft'))) downloadDraft(on);
   else if ((on = hit('photo'))) enlarge(on.dataset.photo);

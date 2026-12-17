@@ -271,3 +271,21 @@ def test_the_strongest_gust_between_two_photos():
     def down(*a, **k):
         raise httpx.ConnectError("offline")
     assert wind.strongest_gust(13, 80, date(2026, 11, 30), date(2026, 12, 2), down) is None
+
+
+def test_a_later_photo_is_lined_up_for_the_slider(client):
+    first_visit(client)
+    later = upload(client, scene(shift=True))
+    reply = client.get(f"{BOARD}/trees/{later}")
+    picture = cv2.imdecode(np.frombuffer(reply.content, np.uint8), 1)
+    assert picture.shape == (600, 800, 3)
+    inner = np.s_[60:540, 60:740]
+    assert np.abs(picture[inner].astype(int) - scene()[inner].astype(int)).mean() < 12
+    assert client.get(f"{BOARD}/trees/{upload(client, scene(seed=9))}").status_code == 404
+    assert client.get(f"/api/boards/TON 0021/trees/{later}").status_code == 404
+
+
+def test_without_the_model_nothing_is_outlined(client):
+    photo = upload(client, scene())
+    assert client.post(f"/api/photos/{photo}/trees", json={}).json() == {"ready": False, "trees": []}
+    assert client.post(f"/api/photos/{photo}/tree", json={"x": 0.5, "y": 0.5}).json() == {"ready": False, "tree": None}

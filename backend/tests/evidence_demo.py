@@ -1,4 +1,5 @@
 """Run from backend with python -m tests.evidence_demo for an isolated photo rehearsal."""
+from math import cos, pi, sin
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -36,6 +37,8 @@ def prepare(folder: Path):
     for url, original in [(BOARD, "1-original.jpg"), (OTHER, "4-tree-original.jpg")]:
         photo = post("/api/photos", content=files[original])
         post(url + "/reference", json={"photo_id": photo["id"], "corners": CORNERS})
+        outline = [(133 / 800 + 0.125 * cos(a * pi / 12), 205 / 600 + sin(a * pi / 12) / 6) for a in range(24)]
+        client.put(url + "/reference/trees", json={"trees": [{"rings": [outline]}]}).raise_for_status()
 
     post(BOARD + "/decisions", json={"action": "notice_sent"})
     job = post(OTHER + "/decisions", json={"action": "send_technician"})["job"]

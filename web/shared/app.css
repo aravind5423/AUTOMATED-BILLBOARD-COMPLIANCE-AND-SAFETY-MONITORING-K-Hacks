@@ -99,3 +99,27 @@ textarea{min-height:104px;resize:vertical}
 .tapper.waiting::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,#fff0 35%,#fff6 50%,#fff0 65%) 0 0/300% 100%;animation:pass 1.6s linear infinite}
 @keyframes pass{from{background-position:120% 0}to{background-position:-20% 0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Trees on a photo. Each state has its own line and words, not only a colour */
+.crowned,.slide{position:relative;display:block;overflow:hidden;background:var(--shade);border-radius:var(--round)}
+.crowned img,.slide img{width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.crowns{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.crowns path{fill:none;stroke:var(--c,var(--trees));stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.crowns .halo{stroke:#fff;stroke-width:6}
+.there{--c:var(--trees)} .cut{--c:var(--needs_technician)} .gone{--c:var(--breaks_rule)} .unsure,.unseen{--c:var(--unknown)}
+.crowns .gone path:not(.halo),.crowns .unsure path:not(.halo),.crowns .unseen path:not(.halo){stroke-dasharray:7 5}
+.crown-no{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:13px;background:var(--c);color:#fff;font-size:15px;line-height:1;box-shadow:0 0 0 2px #fff;pointer-events:none}
+.marking{cursor:crosshair;touch-action:manipulation} .marking.waiting{cursor:progress}
+.marking.waiting::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#fffaf000,#fffaf08c,#fffaf000) -100% 0/60% 100% no-repeat;animation:crown-look 1.2s linear infinite}
+@keyframes crown-look{to{background-position:260% 0}}
+.crown-list{list-style:none;margin:0;padding:0}
+.crown-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-top:1px solid var(--line)} .crown-list li:first-child{border-top:0}
+.crown-list .btn{margin-right:-12px}
+.crown-state{color:var(--c);font-weight:600}
+.slide .over{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut))}
+.slide>i{position:absolute;inset:0 auto 0 var(--cut);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 0 1px #211a1466;pointer-events:none}
+.slide>i::after{content:"";position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px;border-radius:50%;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34' fill='none' stroke='%23211a14' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 11l-6 6 6 6M20 11l6 6-6 6'/%3E%3C/svg%3E");box-shadow:0 1px 6px #211a1480}
+.slide input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.slide:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+.slide .moment{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:7px;background:var(--card);font-size:14px;font-weight:600;pointer-events:none} .slide .moment.end{left:auto;right:8px}
+@media (prefers-reduced-motion:reduce){.marking.waiting::after{animation:none}}

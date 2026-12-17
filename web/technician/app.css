@@ -43,6 +43,9 @@ dl{margin:0} dt{color:var(--soft)} dd{margin:0}
 .twin{display:flex;gap:6px} .twin .btn{flex:1;padding:8px 4px}
 .guide .next{animation:breathe .7s ease-in-out infinite alternate}
 
+/* Trees */
+.slide,.crowned{margin-inline:-20px;border-radius:0}
+
 /* Distance and size */
 .sketch{width:100%;height:auto}
 .sizes{width:100%;border-collapse:collapse} .sizes th,.sizes td{padding:8px 0;text-align:right;vertical-align:top;border-top:1px solid var(--line)}
@@ -54,6 +57,7 @@ dl{margin:0} dt{color:var(--soft)} dd{margin:0}
 .question{border:0;margin:0;padding:18px 0;border-top:1px solid var(--line)} .question:first-child{border-top:0;padding-top:0}
 .question legend{padding:0;font-weight:600;line-height:1.35;float:left;width:100%;text-wrap:balance} .question .hint,.question .three{clear:both}
 .three{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:8px;padding-top:12px}
+.three.even{grid-template-columns:1.15fr 1fr .85fr}
 .three label{display:grid;place-items:center;min-height:48px;padding:6px 8px;border:2px solid var(--line);border-radius:var(--round);background:var(--card);font-weight:600;cursor:pointer;touch-action:manipulation;text-align:center}
 .three label:hover{border-color:var(--soft)} .three label:has(:checked){background:var(--ink);border-color:var(--ink);color:#fff}
 .three label.unsure:has(:checked){background:var(--shade);border-color:var(--soft);color:var(--ink)}

@@ -333,6 +333,12 @@ def create_app(data: Path | None = None, *, demo: bool = False) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
+    @app.get("/api/boards/{board_id}/trees/{photo_id}")
+    def lined_up(board_id: str, photo_id: str) -> Response:
+        """A later photo moved onto the first one, so the two can be compared with a slider."""
+        picture = or_404(lambda: inspect.lined_up(store, photos, board_id, photo_id), "Photo")
+        return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     @app.put("/api/boards/{board_id}/reference/trees")
     def mark_trees(board_id: str, r: MarkedTrees) -> dict:
         try:

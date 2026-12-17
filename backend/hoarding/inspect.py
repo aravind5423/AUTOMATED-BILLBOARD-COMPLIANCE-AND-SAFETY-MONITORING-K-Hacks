@@ -360,6 +360,20 @@ def look_at_trees(photos: Photos, reference: dict | None, photo_id: str | None) 
         return {"status": "unknown", "reason": str(e)}
 
 
+def lined_up(store: Store, photos: Photos, board_id: str, photo_id: str) -> bytes:
+    """A later photo in the frame of the first one. Places it does not show stay plain."""
+    reference, path = store.reference(board_id), photos.path(photo_id)
+    if not reference or path is None:
+        raise KeyError(photo_id)
+    try:
+        pair = compare.align(compare.read_photo(photos.path(reference["photo_id"])), compare.read_photo(path), reference["corners"])
+    except compare.Unclear:
+        raise KeyError(photo_id) from None
+    picture = pair.after.copy()
+    picture[~pair.visible] = (205, 226, 236)
+    return cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+
+
 def trees_from_the_public(store: Store, photos: Photos, finder, board_id: str, photo_id: str) -> dict | None:
     """Every public photo that shows the same view is a free tree check. It can only ask for a visit."""
     reference = remember_trees(store, finder, board_id)

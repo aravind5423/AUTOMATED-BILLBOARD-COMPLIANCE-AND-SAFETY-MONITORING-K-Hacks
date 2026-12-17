@@ -9,6 +9,7 @@ import {
 import { advice, canUndo, createMarker } from '/shared/outline.js';
 import { STEPS as POINTS, measureRequest } from '/shared/tapper.js';
 import { FRAMES } from '/shared/structure.js';
+import { TREE, createTreeMarker, gained, slider, statesOf, treeAdvice, verdict } from '/shared/trees.js';
 
 const app = $('#app');
 const i = (name, px) => raw(icon(name, px));
@@ -366,8 +367,13 @@ function drawJob(job) {
 
 /* ---------- The visit ---------- */
 
-const ALL_STEPS = ['photo', 'corners', 'distance', 'board', 'place', 'damage', 'review'];
-const stepsFor = (d) => ALL_STEPS.filter((s) => !(d.noPhoto && (s === 'corners' || s === 'distance')) && !(d.noSize && s === 'distance'));
+const ALL_STEPS = ['photo', 'corners', 'distance', 'trees', 'board', 'place', 'damage', 'review'];
+// Trees are compared with the first record, or start one when the board is marked on the photo.
+const hasTrees = (d) => Boolean(d.photo && (d.job.reference || cornersOf(d)));
+const stepsFor = (d) => ALL_STEPS.filter((s) => !(d.noPhoto && (s === 'corners' || s === 'distance')) && !(d.noSize && s === 'distance') && !(s === 'trees' && (d.noPhoto || (d.noSize && !hasTrees(d)))));
+/** The board as fractions of the photo, clockwise. Null until all four corners are marked. */
+const cornersOf = (d) => POINTS.slice(0, 4).every(({ key }) => d.points[key])
+  ? POINTS.slice(0, 4).map(({ key }) => [d.points[key][0] / d.photo.width, d.points[key][1] / d.photo.height]) : null;
 const allPoints = (d) => POINTS.every(({ key }) => d.points[key]);
 
 function showStep(id, step) {
@@ -376,6 +382,7 @@ function showStep(id, step) {
   // Cannot mark corners without a photo, or measure without corners.
   if (!ALL_STEPS.includes(step) || (['corners', 'distance'].includes(step) && !d.photo)) return go(`#job-${id}-photo`, { replace: true });
   if (step === 'distance' && !allPoints(d)) return go(`#job-${id}-corners`, { replace: true });
+  if (step === 'trees' && !hasTrees(d)) return go(`#job-${id}-board`, { replace: true });
   const steps = stepsFor(d), at = steps.indexOf(step), edit = Boolean(history.state?.edit);
   if (!edit) keep(id, { step });
   const before = edit && history.state.from ? history.state.from : at > 0 ? `#job-${id}-${steps[at - 1]}` : `#job-${id}`;
@@ -422,7 +429,9 @@ function photoScreen({ id, d, set, next, frame }) {
       body: html`<div class="lead"><h1>${{ empty: 'Take a photo of the board', sending: 'Sending the photo', failed: 'The photo was not sent', ready: 'Is the whole board in view?' }[state]}</h1>
           ${state === 'ready' && html`<p class="soft">You need all four corners and the foot of the pole.</p>`}</div>
         ${error && html`<p class="error" role="alert">${i('alert', 22)}<span>${error}</span></p>`}
-        ${state === 'empty' ? html`<div class="frame">${guide(Object.fromEntries(POINTS.map(({ key }) => [key, true])))}</div>
+        ${state === 'empty' && d.job.reference ? html`<div class="taken"><img src="${photoUrl(d.job.reference.photo_id)}" alt="The earlier photo of this board"></div>
+          <ul class="tips"><li>${i('camera')}<span>This is the earlier photo. Stand in the same spot and include the same buildings and trees.</span></li>
+            <li>${i('image')}<span>Use the photo as it was taken. A cropped photo gives a wrong size.</span></li></ul>` : state === 'empty' ? html`<div class="frame">${guide(Object.fromEntries(POINTS.map(({ key }) => [key, true])))}</div>
           <ul class="tips"><li>${i('camera')}<span>Stand back so all four corners and the foot of the pole are in view.</span></li>
             <li>${i('image')}<span>Use the photo as it was taken. A cropped photo gives a wrong size.</span></li></ul>`
           : html`<div class="taken"><img src="${picture}" alt="Your photo of the board"></div>`}
@@ -443,7 +452,7 @@ function photoScreen({ id, d, set, next, frame }) {
     $('#send')?.addEventListener('click', () => send(file));
     $('#on')?.addEventListener('click', () => next('corners'));
     $('#without')?.addEventListener('click', () => {
-      set({ noPhoto: true, photo: null, points: {}, distance: '', measured: null, noSize: false });
+      set({ noPhoto: true, photo: null, points: {}, distance: '', measured: null, noSize: false, ...NO_TREES });
       next();
     });
   }
@@ -454,8 +463,8 @@ function photoScreen({ id, d, set, next, frame }) {
     draw('sending');
     try {
       const photo = await uploadPhoto(file);
-      // Corners belong to the old photo, so they go with it.
-      keep(id, { photo, points: {}, outlined: false, measured: null, noPhoto: false, noSize: false });
+      // Corners and trees belong to the old photo, so they go with it.
+      keep(id, { photo, points: {}, outlined: false, measured: null, noPhoto: false, noSize: false, ...NO_TREES });
       if (me === screenNo) next('corners'); // the board is found there, so nothing to ask first
     } catch (error) {
       if (me === screenNo) draw('failed', error.offline ? 'No signal. Move to a spot with signal and send it again, or carry on without a photo.' : error.message);
@@ -637,6 +646,78 @@ function distanceScreen({ id, d, set, next, frame }) {
   if (!d.measured) work();
 }
 
+const NO_TREES = { trees: null, look: null, treeAnswers: {} };
+
+/** The first visit marks the trees. Later visits compare them with that record. */
+function treesScreen(with_) {
+  return with_.d.job.reference ? compareTrees(with_) : markTrees(with_);
+}
+
+function markTrees({ d, set, next, edit, frame }) {
+  const me = screenNo;
+  let state = '';
+  screen({
+    title: 'Trees', ...frame,
+    body: html`<div class="lead" style="min-height:96px"><h1 id="say" aria-live="polite">Finding the trees</h1><p class="soft" id="tip"></p></div>
+      <div id="trees"></div>
+      <p class="soft small">This is the first record of the trees here. Later photos are compared with it.</p>`,
+    actions: html`<button class="btn main" id="on">${edit ? 'Save the trees' : 'Continue'}</button>`,
+  });
+  const marker = createTreeMarker($('#trees'), d.photo.id, {
+    trees: d.trees ?? null, corners: cornersOf(d),
+    onChange(now) {
+      if (me !== screenNo) return;
+      ({ state } = now);
+      set({ trees: now.trees });
+      const [say, tip] = treeAdvice(now);
+      $('#say').textContent = say;
+      $('#tip').textContent = tip;
+    },
+  });
+  leave = () => marker.destroy();
+  $('#on').addEventListener('click', () => next());
+}
+
+const SEEN = [['there', 'Still there'], ['cut', 'Cut back'], ['gone', 'Gone']];
+
+async function compareTrees({ id, d, set, next, edit, frame }) {
+  const me = screenNo, on = html`<button class="btn main" id="on">${edit ? 'Save the trees' : 'Continue'}</button>`;
+  let look = d.look, offline = false;
+  if (!look) {
+    screen({
+      title: 'Trees', ...frame, actions: on,
+      body: html`<div class="lead"><h1>Comparing the trees</h1><p class="soft">We line up your photo with the one from ${day(d.job.reference.at)}. This takes a few seconds.</p></div>
+        <div class="bone" style="--h:280px"></div>`,
+    });
+    $('#on').addEventListener('click', () => next()); // the comparison also runs when the visit is sent
+    try { look = await api(`/jobs/${id}/trees`, { body: { photo_id: d.photo.id } }); } catch (error) { offline = error.offline; look = null; }
+    if (me !== screenNo) return;
+    if (look) set({ look });
+  }
+  const g = look?.result, answers = { ...d.treeAnswers };
+  const [title, words] = g ? (g.trees || ['unknown', 'none'].includes(g.status) ? verdict(g) : ['Photos compared', 'The office will see the result.'])
+    : ['Not compared yet', offline ? 'No signal. Your photo will be compared when the visit is sent.' : 'Your photo will be compared when the visit is sent.'];
+  const doubts = (g?.trees ?? []).filter((t) => t.state !== 'there');
+  screen({
+    title: 'Trees', ...frame,
+    body: html`<div class="lead"><h1>${title}</h1><p>${words}</p>${g?.trees && gained(g) && html`<p>${gained(g)}</p>`}</div>
+      ${g?.trees && html`${slider(d.job.board.id, look.reference, d.photo.id, statesOf(g))}
+        <p class="soft small">Slide to compare. Earlier photo: ${day(look.reference.at)}.</p>`}
+      ${doubts.length > 0 && html`<div class="card">${doubts.map((t) => html`<fieldset class="question"><legend>What do you see at tree ${t.id}?</legend>
+        <p class="hint">The photo says: ${TREE[t.state].toLowerCase()}${t.near ? '. It stands close to the board' : ''}.</p>
+        <div class="three even">${SEEN.map(([key, label]) => html`<label><input type="radio" name="tree-${t.id}" value="${key}" ${answers[t.id] === key && 'checked'}>${label}</label>`)}</div></fieldset>`)}</div>
+        <p class="soft small">What you see counts more than the photo. Skip a tree if you cannot tell.</p>`}
+      ${g?.status === 'unknown' && html`<button class="btn" id="again">${i('camera')}Take another photo</button>`}`,
+    actions: on,
+  });
+  for (const input of $$('.three input')) input.addEventListener('change', () => {
+    answers[input.name.slice(5)] = input.value;
+    set({ treeAnswers: answers });
+  });
+  $('#again')?.addEventListener('click', () => go(`#job-${id}-photo`));
+  $('#on').addEventListener('click', () => next());
+}
+
 const FACTS = {
   hoarding: [
     ['double_decker', 'Is another board stacked above or below it?'],
@@ -773,9 +854,17 @@ function visitBody(d) {
     structure: d.frame ? { frame: d.frame, facing: Number(d.facing), mass_kg: d.mass ? Number(d.mass) : null } : null,
     green_permit: d.green_permit ?? 'unknown', storm_damage: Boolean(d.storm_damage),
     points: sized ? measureRequest(d.photo, d.points, 'ground_distance', far) : null,
+    corners: d.photo && cornersOf(d), trees: d.photo && d.trees ? d.trees.map(({ rings }) => ({ rings })) : null, tree_answers: d.treeAnswers ?? {},
     problems: d.problems, facts: Object.fromEntries(factsFor(d).map(([key]) => [key, d.facts[key] ?? null])),
     site: d.site, road_width_m: lengthFrom(d.road), notes: d.notes.trim(),
   };
+}
+
+function treeLines(d, line) {
+  if (!d.job.reference) return html`<p>${d.trees ? (d.trees.length ? `${plural(d.trees.length, 'tree')} marked for the first record` : 'No trees near the board') : html`<span class="soft">Not marked</span>`}</p>`;
+  const g = d.look?.result;
+  if (!g?.trees) return html`<p class="soft">${g?.reason ? `${g.reason}.` : 'Compared when the visit is sent'}</p>`;
+  return html`<dl class="lines">${g.trees.map((t) => line(`Tree ${t.id}`, TREE[d.treeAnswers?.[t.id] ?? t.state]))}</dl>`;
 }
 
 function reviewScreen({ id, d, frame }) {
@@ -795,7 +884,8 @@ function reviewScreen({ id, d, frame }) {
       ${part('Place', 'place', html`<dl class="lines">${line('Stands on', siteName(d.site) ?? 'Not answered')}${line('Road width', body.road_width_m ? metres(body.road_width_m) : 'Not measured')}</dl>`)}
       ${part('Damage', 'damage', html`${d.problems.length ? html`<ul class="why">${PROBLEMS.filter(([k]) => d.problems.includes(k)).map(([, label]) => html`<li>${i('alert', 22)}<span>${label}</span></li>`)}</ul>` : html`<p>None marked</p>`}
         ${body.notes && html`<p class="soft" style="margin-top:14px">Notes</p><p class="words">${body.notes}</p>`}`)}
-      ${part('Trees', 'damage', html`<dl class="lines">${line('Green Committee permit', permits[body.green_permit])}
+      ${hasTrees(d) && part('Trees', 'trees', treeLines(d, line))}
+      ${part('Tree work', 'damage', html`<dl class="lines">${line('Green Committee permit', permits[body.green_permit])}
         ${line('Storm damage', body.storm_damage ? 'Seen' : 'Not marked')}</dl>`)}
       <p class="soft">This visit goes in under the name ${saved.get('name')}.</p>
       ${alertBox('finish-error')}`,
@@ -825,11 +915,18 @@ function reviewScreen({ id, d, frame }) {
 }
 
 const SCREENS = {
-  photo: photoScreen, corners: cornersScreen, distance: distanceScreen, board: boardScreen,
+  photo: photoScreen, corners: cornersScreen, distance: distanceScreen, trees: treesScreen, board: boardScreen,
   place: placeScreen, damage: damageScreen, review: reviewScreen,
 };
 
 /* ---------- Done ---------- */
+
+/** One line about the trees. Empty when this visit only started the record. */
+function treeNews(g) {
+  if (g.trees || g.status === 'none') return verdict(g).join('. ');
+  if (g.status === 'unknown') return /^No (earlier|visit) photo/.test(g.reason) ? '' : `Could not compare photos. ${g.reason}.`;
+  return g.status === 'loss' ? 'A patch of green is missing from this view.' : 'No large patch of green is missing.';
+}
 
 function showDone(id) {
   const result = saved.get('result');
@@ -842,9 +939,8 @@ function showDone(id) {
       <div class="mark">${waiting ? i('offline', 36) : i('check', 40)}</div>
       <div class="lead"><h1>${waiting ? 'Visit saved on this phone' : 'Visit finished'}</h1>
         <p class="soft">${street(board)}, ${board.id}</p></div>
-      ${board.greenery && html`<div class="card stack" style="--gap:8px"><h2>Tree check</h2>
-        <p>${board.greenery.status === 'unknown' ? `Could not compare photos. ${board.greenery.reason}.`
-          : board.greenery.status === 'loss' ? 'A patch of green is missing from this view.' : 'No large patch of green is missing.'}</p>
+      ${board.greenery && treeNews(board.greenery) && html`<div class="card stack" style="--gap:8px"><h2>Tree check</h2>
+        <p>${treeNews(board.greenery)}</p>
         ${board.tree_review && stateTag('trees', board.tree_review.status === 'flagged' ? 'Tree review open' : 'Permit check needed')}</div>`}
       ${waiting ? html`<div class="note stack" style="--gap:6px"><p class="strong">${plural(unsent().length, 'visit')} not sent yet</p><p>There is no signal. It will be sent when this page is open and the signal is back.</p></div>`
         : html`<div class="card stack" style="--gap:8px"><p class="soft">The record now says</p><div style="font-size:20px">${stateTag(board.state)}</div><p>${board.state_why}</p></div>`}
