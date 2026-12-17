@@ -55,9 +55,9 @@ Open a board on the dashboard and choose **Simulate this street**. The 18 seeded
 fictional, including their sizes and certificates. Roads and building outlines come from
 OpenStreetMap. A pin does not verify that an actual sign is standing there.
 
-1. Pick a local forecast hour or enter an IST time, gust, wind direction and rainfall.
-   Changing the time alone labels a custom projection. Select a forecast hour to load the
-   corresponding weather. Rain affects the scene and report. Base strength is a separate input.
+1. Pick a storm, such as the forecast peak, or set the strongest gust and rainfall yourself. Turn the
+   compass to choose where the wind comes from. Rain affects the scene and report. Base strength is
+   a separate input.
 2. Check the dimensions and structure. The viewer uses a photo measurement if available,
    then licence dimensions, then an example. A technician can record a ground mounted frame,
    true bearing and optional mass from drawings under **Structure for simulation** on a visit.

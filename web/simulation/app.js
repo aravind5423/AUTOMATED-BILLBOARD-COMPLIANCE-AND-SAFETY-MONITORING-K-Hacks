@@ -88,7 +88,7 @@ function verdict(o) {
   const [state, words] = WORDS[o.level], at = Math.min(100, s.peak / MOST * 100), end = Math.min(100, o.fails / MOST * 100);
   const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${board.planned ? 'the load it is designed for' : o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
   return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${o.known ? words : `${words}, if we suppose right`}</span></p>
-    <p class="soft small">${s.storm === 'forecast' ? 'Local forecast' : test() ? 'Suggested test' : s.storm ? 'Practice storm' : 'Custom projection'} · ${s.when.replace('T', ' ')} IST</p>
+    <p class="soft small">${s.storm === 'forecast' ? 'Local forecast' : test() ? 'Suggested test' : s.storm ? 'Practice storm' : 'Custom storm'}${s.storm === 'forecast' && ` · ${s.when.replace('T', ' ')} IST`}</p>
     <p>${first} ${o.level === 'falls' ? `It gives way at about ${Math.round(o.fails)} km/h.` : ''}</p>
     <div class="gauge" role="img" aria-label="Storm peak ${s.peak} km/h. Expected to fall at ${Math.round(o.fails)} km/h." style="--watch:${end * 0.6}%;--risk:${end * 0.8}%;--fall:${end}%">
       <div class="track"></div><i style="left:${at}%"></i><span class="a" style="left:${Math.max(13, Math.min(87, at))}%">Peak ${s.peak}</span>
@@ -178,14 +178,8 @@ function drawSide(list) {
       <div class="storms" role="radiogroup" aria-label="Storm" style="margin-top:10px">${storms.map((x) => html`<label><input type="radio" name="storm" value="${x.id}" data-gust="${x.gust}"><span>${x.name}</span><small>${x.gust} km/h</small></label>`)}</div>
       ${tests.length > 0 && html`<p class="soft small" style="margin-top:10px" data-why></p>`}
       <div class="stack setup">
-        ${peak && html`<label class="field">Local forecast hour<select id="hour"><option value="">Choose an hour</option>
-          ${forecast.hours.map(h => html`<option value="${h.at.slice(0, 16)}">${h.at.slice(5, 16).replace('T', ' ')} · ${h.gust} km/h · ${h.precipitation_mm ?? '?'} mm</option>`)}</select></label>`}
-        <label class="field">Scenario time in Chennai (IST)<input id="when" type="datetime-local" required></label>
-        <p class="hint" data-source></p>
-        <div class="pair">
-          <label class="field">Rain (mm in 1 h)<input id="rain" type="number" min="0" max="1000" step="any" placeholder="Unknown"></label>
-          <label class="field">Wind from (°)<input id="direction" type="number" min="0" max="359" required></label>
-        </div>
+        <p class="hint" data-source hidden></p>
+        <label class="field">Rain (mm in 1 h)<input id="rain" type="number" min="0" max="1000" step="any" placeholder="Unknown"></label>
         <p class="hint">Rain affects visibility in the scene. Set any loss of base strength separately.</p>
       </div>
       <div class="slide"><label for="gust">Strongest gust (km/h)</label>
@@ -230,17 +224,10 @@ function drawSide(list) {
 
   $('#which').onchange = (e) => { location.search = `?${board.planned ? 'request' : 'board'}=${encodeURIComponent(e.target.value)}`; };
   for (const r of $$('[name=storm]')) r.onclick = () => { stop(); preset(r.value); askFlow(); };
-  $('#hour')?.addEventListener('change', e => {
-    const hour = forecast.hours.find(h => h.at.slice(0, 16) === e.target.value);
-    if (!hour) return manual();
-    stop(); useHour(hour); askFlow();
-  });
-  for (const input of [$('#rain'), $('#when'), $('#direction')]) input.onchange = () => {
-    if (!input.reportValidity()) { update(); return; }
-    if (input.id === 'when') s.when = input.value;
-    if (input.id === 'rain') s.rain = input.value === '' ? null : input.valueAsNumber;
-    if (input.id === 'direction') s.from = input.valueAsNumber;
-    manual(input.id === 'direction');
+  $('#rain').onchange = (e) => {
+    if (!e.target.reportValidity()) { update(); return; }
+    s.rain = e.target.value === '' ? null : e.target.valueAsNumber;
+    manual();
   };
   $('#peak').oninput = (e) => { s.peak = Number(e.target.value); manual(); };
   $('#gust').onchange = (e) => {
@@ -337,14 +324,10 @@ function update() {
   $('[data-verdict]').innerHTML = flow ? String(verdict(o)) : '<p>Calculating wind on this street…</p>';
   $('[data-run]').disabled = !flow;
   $('#rain').value = s.rain ?? '';
-  $('#direction').value = s.from;
-  $('#when').value = s.when;
   const local = s.storm === 'forecast';
-  if ($('#hour')) $('#hour').value = local ? s.when : '';
   const hour = local && forecast.hours.find(h => h.at.startsWith(s.when));
-  const source = local ? `Open Meteo grid forecast. Gust and precipitation cover the preceding hour.${hour.from == null ? ' Direction assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`
-    : `${test() ? 'Suggested test' : s.storm ? 'Practice storm' : 'Custom projection'}. Changing the time labels the scenario.${!forecast.hours.length ? ' Local forecast unavailable.' : ''}`;
-  $('[data-source]').textContent = source;
+  $('[data-source]').hidden = !local;
+  if (local) $('[data-source]').textContent = `Open Meteo grid forecast. Gust and precipitation cover the preceding hour.${hour.from == null ? ' Direction assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`;
   if ($('[data-why]')) $('[data-why]').textContent = test()?.why ?? '';
   $('#peak').max = Math.max(MOST, s.peak);
   $('#gust').value = s.peak;
@@ -381,7 +364,7 @@ async function attach() {
   } catch (e) { toast(e.message); }
 }
 function buildReport() {
-  let source = (test() ?? wind.storms.find(x => x.id === s.storm))?.name ?? 'Custom projection';
+  let source = (test() ?? wind.storms.find(x => x.id === s.storm))?.name ?? 'Custom storm';
   if (s.storm === 'forecast') {
     const hour = forecast.hours.find(h => h.at.startsWith(s.when));
     const fetched = new Date(forecast.updated_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });

@@ -539,3 +539,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Added surveyed supports, local hourly weather, traffic contacts, impact effects and printable scenario reports |
 | 17 Dec 2026 | A compliant board reaches the corporation only on its first check |
 | 17 Dec 2026 | Step 18 built: requests for a new board, suggested limits for every spot and zone, simulation reports sent back with the answer |
+| 17 Dec 2026 | Simulation settings made simpler: the forecast hour, scenario time and wind degrees are gone. The compass sets the direction |
