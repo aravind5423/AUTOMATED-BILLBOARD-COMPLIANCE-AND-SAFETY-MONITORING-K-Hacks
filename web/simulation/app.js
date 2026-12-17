@@ -3,6 +3,7 @@ import { $, $$, api, html, icon, metres, raw, size as bySize, stateIcon, stateTa
 import { atBoard } from './flow.js';
 import { FRAMES } from '/shared/structure.js';
 import { vehicleCheck } from './traffic.js';
+import { offlineReport, printStyle, report } from './report.js';
 import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
 
 const wanted = new URLSearchParams(location.search).get('board');
@@ -196,7 +197,10 @@ function drawSide(list) {
         <li>Frame type changes the mass distribution and where the posts can hit. It does not establish the strength of the base.</li>
         <li>Cars and buses follow synthetic routes. The replay stops traffic at first contact. Only mapped trees are shown.</li></ul>
       <p>Use this to decide what to inspect first. It does not replace a structural engineer.</p></details></section>
-    <section class="run"><button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
+    <section class="run">
+      <div class="outcome" hidden data-outcome><div class="small" role="status" data-result></div>
+        <button class="btn small" data-report>View report</button></div>
+      <button class="btn main" data-run>${raw(icon('wind'))}<span>Run the storm</span></button></section>`);
 
   $('#which').onchange = (e) => { location.search = `?board=${encodeURIComponent(e.target.value)}`; };
   for (const r of $$('[name=storm]')) r.onclick = () => { stop(); preset(r.value); askFlow(); };
@@ -233,6 +237,7 @@ function drawSide(list) {
   for (const b of $$('[data-size]')) b.onclick = () => { s.size = b.dataset.size; s.custom ??= { ...choices.now }; resized(); };
   $('[data-worst]').onclick = () => { s.from = worstFrom(); manual(true); };
   $('[data-run]').onclick = start;
+  $('[data-report]').onclick = openReport;
   turnable($('[data-dial]'));
 }
 const heightWords = () => {
@@ -327,6 +332,37 @@ function update() {
 
 /* ---------- The run ---------- */
 
+const dialog = $('#report');
+document.head.append(Object.assign(document.createElement('style'), { textContent: printStyle }));
+$('[data-dismiss]').onclick = () => dialog.close();
+$('[data-print]').onclick = () => window.print();
+$('[data-download]').onclick = () => {
+  const file = new Blob([offlineReport(run.report.content)], { type: 'text/html;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = `${board.id}-${s.when}-simulation.html`.replace(/[^a-z0-9.-]/gi, '_');
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+function openReport() {
+  run.playing = false;
+  $('[data-sheet]').innerHTML = String(run.report.content);
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function buildReport() {
+  let source = wind.storms.find(x => x.id === s.storm)?.name ?? 'Custom projection';
+  if (s.storm === 'forecast') {
+    const hour = forecast.hours.find(h => h.at.startsWith(s.when));
+    const fetched = new Date(forecast.updated_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    source = `Open Meteo grid, preceding hour. Updated ${fetched} IST.${hour.from == null ? ' Bearing assumed.' : ''}${forecast.problem ? ' Last refresh failed.' : ''}`;
+  }
+  const sizeSource = s.size === 'custom' ? 'Scenario' : s.size === 'licensed' || !choices.measured && choices.licensed
+    ? 'Licence' : choices.measured ? `Measurement by ${board.measured.by}` : 'Example';
+  return report({ board, state: s, run, result: outcome, facing: street.facing, source, sizeSource,
+    supports: supportSource(), mass: massSource(), trafficCount: scene.vehicles.length });
+}
+
 function start() {
   if (!flow || flow.from !== flowKey()) return;
   stop();
@@ -336,6 +372,9 @@ function start() {
     intercept: vehicleCheck(scene.vehicles, o.size, s.frame, o.towards) }),
     t: 0, playing: true, pace: 1 };
   scene.replay(run);
+  run.report = buildReport();
+  $('[data-result]').innerHTML = String(html`<b>${run.report.headline}</b>${run.report.summary}`);
+  $('[data-outcome]').hidden = false;
   const box = $('#player');
   box.hidden = false;
   box.innerHTML = String(html`<div class="now"><b class="num" data-now></b><b class="num" data-load></b><span class="said" data-said></span></div>
@@ -349,10 +388,11 @@ function start() {
   $('[data-run] span').textContent = 'Run it again';
   // Move closer, unless the person has already chosen where to stand.
   if ($('[data-view=overview]').getAttribute('aria-pressed') === 'true') scene.look('fall', 1.6);
-  if (matchMedia('(max-width:899px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
 }
 function stop() {
   run = null;
+  $('[data-outcome]').hidden = true;
+  $('[data-sheet]').replaceChildren();
   scene.replay(null);
   $('#player').hidden = true;
   if ($('[data-run] span')) $('[data-run] span').textContent = 'Run the storm';

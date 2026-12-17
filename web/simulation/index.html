@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Street simulation</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/shared/app.css">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -26,6 +27,14 @@
   </section>
   <aside id="side" aria-label="Board and storm"><div class="bone" style="--h:48px"></div><div class="bone" style="--h:160px"></div><div class="bone" style="--h:240px"></div></aside>
 </main>
+<dialog id="report" aria-label="Potential accident report">
+  <nav>
+    <button type="button" class="btn small main" data-download>Download report</button>
+    <button type="button" class="btn small" data-print>Print or save PDF</button>
+    <button type="button" class="btn small plain" data-dismiss>Close</button>
+  </nav>
+  <div data-sheet></div>
+</dialog>
 <p class="sr" id="say" aria-live="assertive"></p>
 <script type="module" src="app.js"></script>
 </body>

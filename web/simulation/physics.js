@@ -122,7 +122,7 @@ const gapTo = (x, y, line) => {
  * under the panel. Stop at the earliest angle, even when a taller wall is further away. */
 export function underneath(size, towards, street, frame = 'twin') {
   const [x, y] = heading(towards), top = size.gap + size.height;
-  const roads = new Map(), offsets = posts(frame, size.width);
+  const offsets = posts(frame, size.width);
   let stopAt = Math.PI / 2, contact = { type: 'ground', x: x * top, y: y * top, z: 0 };
   const steps = Math.ceil(size.width / 0.5);
   const samples = Array.from({ length: steps + 1 }, (_, i) => size.width * (i / steps - 0.5));
@@ -153,14 +153,17 @@ export function underneath(size, towards, street, frame = 'twin') {
     }
     rows.push({ d, across });
   }
-  const reach = top * Math.sin(stopAt);
-  for (const { d, across } of rows) if (d <= reach) {
-    for (const r of across) roads.set(r, (roads.get(r) ?? 0) + 0.25);
+  function exposure(reach) {
+    const roads = new Map();
+    for (const { d, across } of rows) if (d <= reach) {
+      for (const r of across) roads.set(r, (roads.get(r) ?? 0) + 0.25);
+    }
+    const stops = street.stops.filter(([sx, sy]) => {
+      const along = sx * x + sy * y, side = -sx * y + sy * x;
+      return along > -2 && along < reach + 2 && Math.abs(side) < size.width / 2 + 2;
+    });
+    return { roads: [...roads].map(([road, depth]) => ({ road, depth })), stops };
   }
-  const stops = street.stops.filter(([sx, sy]) => {
-    const along = sx * x + sy * y, side = -sx * y + sy * x;
-    return along > -2 && along < reach + 2 && Math.abs(side) < size.width / 2 + 2;
-  });
-  return { roads: [...roads].map(([road, depth]) => ({ road, depth })),
-    buildings: contact.building ? [contact.building] : [], stops, stopAt, reach, contact };
+  const reach = top * Math.sin(stopAt);
+  return { ...exposure(reach), exposure, buildings: contact.building ? [contact.building] : [], stopAt, reach, contact };
 }
