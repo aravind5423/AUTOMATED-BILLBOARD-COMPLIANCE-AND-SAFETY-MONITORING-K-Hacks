@@ -45,6 +45,41 @@ test('it falls away from the wind', () => {
   assert.equal(fallsTowards(0, 190), 0);
 });
 
+test('a local gust at exactly the failure speed releases the base and records energy before contact', () => {
+  const inputs = { peak: 120, boost: 1.5, fails: 180, facing: 0, from: 0, mass: 2500, size: CERT };
+  const calm = plan({ ...inputs, peak: 119.9 });
+  assert.equal(calm.impact, null);
+  const fall = plan(inputs);
+  assert.ok(fall.at(fall.brokeAt).load >= 1);
+  assert.ok(fall.landedAt > fall.brokeAt);
+  assert.equal(fall.impact.type, 'ground');
+  assert.ok(fall.impact.energy > 0);
+  assert.equal(fall.impact.energy, fall.rigid.inertia * fall.impact.spin ** 2 / 2000);
+  assert.ok(fall.impact.tipSpeed > 0);
+  assert.equal(fall.at(fall.landedAt).angle, Math.PI / 2);
+  assert.deepEqual(plan(inputs).impact, fall.impact);
+  assert.notEqual(plan({ ...inputs, frame: 'truss' }).impact.energy, fall.impact.energy);
+});
+
+test('a low wall under the sign misses a centre pole but catches a twin post', () => {
+  const low = { h: 1, p: [[3, 1], [4, 1], [4, 2], [3, 2]] };
+  const street = { roads: [], stops: [], buildings: [low] };
+  assert.equal(underneath(CERT, 0, street, 'pole').contact.type, 'ground');
+  assert.equal(underneath(CERT, 0, street, 'twin').contact.type, 'building');
+});
+
+test('an early wall contact limits reach and excludes distant roads and stops', () => {
+  const wall = { p: [[-3, 3], [3, 3], [3, 4], [-3, 4]], h: 20 };
+  const street = { buildings: [wall], roads: [{ p: [[-5, 8], [5, 8]], width: 2 }], stops: [[0, 8]] };
+  const under = underneath(CERT, 0, street);
+  assert.equal(under.contact.building, wall);
+  assert.ok(Math.abs(under.reach - 3) < 0.01);
+  assert.equal(under.roads.length + under.stops.length, 0);
+  const run = plan({ size: CERT, facing: 0, from: 180, peak: 200, fails: 180, ...under });
+  assert.equal(run.impact.type, 'building');
+  assert.equal(run.impact.tilt, under.stopAt);
+});
+
 test('a run ends standing or down, never in between', () => {
   const calm = plan({ peak: 100, fails: 118, facing: 0, from: 0, length: 12 });
   assert.equal(calm.brokeAt, null);

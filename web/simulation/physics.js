@@ -43,34 +43,59 @@ function gusty(t, peak) {
   return t >= RISE ? peak * (1 + Math.min(0, wobble)) : Math.min(peak, calm * (1 + wobble));
 }
 
-/**
- * Work out a whole run before showing it, so it can be paused, slowed and wound back.
- * The board turns about its base like a falling pole, pushed by the wind and pulled by gravity.
- * stopAt is the tilt at which it meets a building or the ground.
+// Scenario inputs for a solid face after base failure. These are assumptions, not material ratings.
+export const AIR_DENSITY = 1.2, DRAG = 1.2;
+export const posts = (frame, width) => (frame === 'pole' ? [0] : frame === 'twin' ? [-0.3, 0.3] : [-0.36, 0, 0.36]).map(x => x * width);
+export const postRadius = (frame) => frame === 'pole' ? 0.38 : 0.2;
+
+export function body(size, frame, mass) {
+  const { width, height, gap } = size, centre = gap + height / 2, top = gap + height;
+  // Uniform rectangular panel and uniform full height supports, pivoting about a horizontal axis.
+  const fraction = { pole: 0.75, twin: 0.7, truss: 0.6 }[frame];
+  const balance = fraction * centre + (1 - fraction) * top / 2;
+  const inertia = mass * (fraction * (centre ** 2 + height ** 2 / 12) + (1 - fraction) * top ** 2 / 3);
+  return { mass, fraction, balance, centre, inertia, top, area: width * height };
+}
+
+/** Precompute the replay. The certified load check ends when the base releases.
+ * Then integrate gravity and aerodynamic torque about the hinge until first contact.
+ * Relative air speed at the panel centre allows drag to oppose a fast moving panel.
  */
-export function plan({ peak, fails, facing, from, length, stopAt = Math.PI / 2 }) {
-  const wind = [], angle = [];
-  let tilt = 0, spin = 0, brokeAt = null, landedAt = null;
-  const total = (t) => landedAt !== null ? t < landedAt + AFTER : t < RISE + HOLD + (brokeAt === null ? 0 : 10);
-  for (let i = 0; total(i / FRAMES) && i < 60 * FRAMES; i++) {
-    const t = i / FRAMES, now = gusty(t, peak), share = load(now, fails, facing, from);
+export function plan({ peak, fails, facing, from, length, size = { width: length, height: length, gap: 0 },
+  frame = 'twin', mass = 2000, boost = 1, stopAt = Math.PI / 2, contact = null, intercept }) {
+  const wind = [], angle = [], rigid = body(size, frame, mass);
+  const { inertia, balance, centre, area, top } = rigid;
+  const normal = Math.sqrt(push(facing, from)) * boost / 3.6;
+  let tilt = 0, spin = 0, brokeAt = null, landedAt = null, impact = null;
+  const total = (t) => landedAt !== null ? t < landedAt + AFTER : t < RISE + HOLD + (brokeAt === null ? 0 : 15);
+  for (let i = 0; total(i / FRAMES); i++) {
+    const t = i / FRAMES, now = gusty(t, peak), share = load(now * boost, fails, facing, from);
     if (brokeAt === null && share >= 1) brokeAt = t;
     if (brokeAt === null) {
-      tilt = Math.min(1, share) * 0.02 + 0.004 * Math.min(1, share) * Math.sin(t * 7); // it only sways
-    } else if (landedAt === null) {
-      // The wind loses its grip as the board leans over, gravity takes over.
-      const pull = 1.5 * 9.81 / length * Math.sin(tilt) + 0.5 * share * Math.cos(tilt) ** 2;
-      spin += pull / FRAMES;
-      tilt += spin / FRAMES;
-      if (tilt >= stopAt) { tilt = stopAt; landedAt = t; }
+      tilt = Math.min(stopAt, share * (0.02 + 0.004 * Math.sin(t * 7)));
+    } else if (landedAt === null && t > brokeAt) {
+      const dt = 1 / (4 * FRAMES);
+      for (let step = 0; step < 4 && tilt < stopAt; step++) {
+        const speed = now * normal * Math.cos(tilt) - spin * centre;
+        const drag = 0.5 * AIR_DENSITY * DRAG * area * speed * Math.abs(speed);
+        const torque = mass * 9.81 * balance * Math.sin(tilt) + drag * centre;
+        spin += torque / inertia * dt;
+        tilt = Math.min(stopAt, tilt + spin * dt);
+      }
+      const obstacle = intercept?.(t, tilt);
+      if (obstacle || tilt >= stopAt) {
+        landedAt = t;
+        impact = { ...(obstacle ?? contact ?? { type: 'ground' }), tilt, spin,
+          reach: top * Math.sin(tilt), tipSpeed: top * spin, energy: inertia * spin ** 2 / 2000 };
+      }
     }
     wind.push(now); angle.push(tilt);
   }
   return {
-    wind, angle, brokeAt, landedAt, seconds: wind.length / FRAMES,
+    wind, angle, rigid, impact, brokeAt, landedAt, seconds: wind.length / FRAMES,
     at(t) {
-      const i = Math.max(0, Math.min(wind.length - 1, Math.round(t * FRAMES)));
-      return { wind: wind[i], angle: angle[i], load: load(wind[i], fails, facing, from) };
+      const i = Math.max(0, Math.min(wind.length - 1, Math.floor(t * FRAMES + 1e-8)));
+      return { wind: wind[i], angle: angle[i], load: load(wind[i] * boost, fails, facing, from) };
     },
   };
 }
@@ -93,27 +118,49 @@ const gapTo = (x, y, line) => {
   return best;
 };
 
-/** What lies under the fall: roads with how many metres of them, buildings and bus stops. */
-export function underneath(size, towards, street) {
-  const [x, y] = heading(towards), reach = size.gap + size.height;
-  const roads = new Map(), buildings = new Map();
-  let stopAt = Math.PI / 2;
-  for (let d = 0.5; d <= reach; d += 0.5) {
+/** Sample the swept panel and the narrower posts below it. A low wall can pass
+ * under the panel. Stop at the earliest angle, even when a taller wall is further away. */
+export function underneath(size, towards, street, frame = 'twin') {
+  const [x, y] = heading(towards), top = size.gap + size.height;
+  const roads = new Map(), offsets = posts(frame, size.width);
+  let stopAt = Math.PI / 2, contact = { type: 'ground', x: x * top, y: y * top, z: 0 };
+  const steps = Math.ceil(size.width / 0.5);
+  const samples = Array.from({ length: steps + 1 }, (_, i) => size.width * (i / steps - 0.5));
+  samples.push(...offsets);
+  const radius = Math.hypot(top, size.width / 2);
+  const ground = street.roads.filter(r => !r.tunnel && !r.bridge && gapTo(0, 0, r.p) <= radius + r.width / 2);
+  const nearby = street.buildings.filter(b => inside(0, 0, b.p) || gapTo(0, 0, [...b.p, b.p[0]]) <= radius);
+  const rows = [];
+  for (let d = 0.25; d <= top; d += 0.25) {
     const across = new Set();
-    for (let s = -size.width / 2; s <= size.width / 2; s += size.width / 8) {
+    for (const s of samples) {
       const px = x * d - y * s, py = y * d + x * s;
-      for (const r of street.roads) if (!r.tunnel && !r.bridge && gapTo(px, py, r.p) < r.width / 2) across.add(r);
-      for (const b of street.buildings) if (!buildings.has(b) && inside(px, py, b.p)) {
-        buildings.set(b, d);
-        // The board comes to rest on a wall if the wall is within its reach.
-        if (Math.hypot(d, Math.min(b.h, reach)) <= reach || b.h >= Math.sqrt(reach * reach - d * d)) stopAt = Math.min(stopAt, Math.atan2(d, Math.min(b.h, Math.sqrt(reach * reach - d * d))));
+      const post = offsets.some(a => Math.abs(a - s) <= postRadius(frame));
+      if (post || d >= size.gap) {
+        for (const r of ground) if (gapTo(px, py, r.p) < r.width / 2) across.add(r);
+      }
+      const z = Math.sqrt(top ** 2 - d ** 2);
+      if (Math.atan2(d, z) >= stopAt) continue;
+      for (const b of nearby) {
+        const height = Math.min(b.h, z);
+        if (!post && Math.hypot(d, height) < size.gap) continue;
+        const angle = Math.atan2(d, height);
+        if (angle < stopAt && inside(px, py, b.p)) {
+          stopAt = angle;
+          contact = { type: 'building', building: b, x: px, y: py, z: height };
+        }
       }
     }
-    for (const r of across) roads.set(r, (roads.get(r) ?? 0) + 0.5);
+    rows.push({ d, across });
+  }
+  const reach = top * Math.sin(stopAt);
+  for (const { d, across } of rows) if (d <= reach) {
+    for (const r of across) roads.set(r, (roads.get(r) ?? 0) + 0.25);
   }
   const stops = street.stops.filter(([sx, sy]) => {
     const along = sx * x + sy * y, side = -sx * y + sy * x;
     return along > -2 && along < reach + 2 && Math.abs(side) < size.width / 2 + 2;
   });
-  return { roads: [...roads].map(([road, depth]) => ({ road, depth })), buildings: [...buildings.keys()], stops, stopAt };
+  return { roads: [...roads].map(([road, depth]) => ({ road, depth })),
+    buildings: contact.building ? [contact.building] : [], stops, stopAt, reach, contact };
 }
