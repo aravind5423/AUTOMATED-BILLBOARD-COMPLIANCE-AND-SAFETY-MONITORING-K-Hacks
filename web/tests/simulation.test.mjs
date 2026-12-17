@@ -61,6 +61,19 @@ test('a local gust at exactly the failure speed releases the base and records en
   assert.notEqual(plan({ ...inputs, frame: 'truss' }).impact.energy, fall.impact.energy);
 });
 
+test('quadratic drag remains stable for a very light oversized panel in a severe gust', () => {
+  const inputs = { size: { width: 20, height: 14, gap: 9 }, frame: 'pole', peak: 220,
+    mass: 10, fails: 180, facing: 0, from: 180 };
+  const run = plan(inputs);
+  assert.ok(run.landedAt > run.brokeAt + 0.1);
+  assert.ok(run.impact.tipSpeed > 0);
+  // Gravity plus a pivot speed matching the fastest normal wind bounds the energy.
+  const maxSpin = inputs.peak / 3.6 / run.rigid.centre;
+  const maxEnergy = 0.5 * run.rigid.inertia * maxSpin ** 2 + inputs.mass * 9.81 * run.rigid.balance;
+  assert.ok(run.impact.energy * 1000 < maxEnergy);
+  assert.ok(run.angle.every(a => Number.isFinite(a) && a >= 0 && a <= Math.PI / 2));
+});
+
 test('a low wall under the sign misses a centre pole but catches a twin post', () => {
   const low = { h: 1, p: [[3, 1], [4, 1], [4, 2], [3, 2]] };
   const street = { roads: [], stops: [], buildings: [low] };

@@ -66,6 +66,7 @@ export function plan({ peak, fails, facing, from, length, size = { width: length
   const wind = [], angle = [], rigid = body(size, frame, mass);
   const { inertia, balance, centre, area, top } = rigid;
   const normal = Math.sqrt(push(facing, from)) * boost / 3.6;
+  const dragRate = 0.5 * AIR_DENSITY * DRAG * area * centre / inertia;
   let tilt = 0, spin = 0, brokeAt = null, landedAt = null, impact = null;
   const total = (t) => landedAt !== null ? t < landedAt + AFTER : t < RISE + HOLD + (brokeAt === null ? 0 : 15);
   for (let i = 0; total(i / FRAMES); i++) {
@@ -76,10 +77,12 @@ export function plan({ peak, fails, facing, from, length, size = { width: length
     } else if (landedAt === null && t > brokeAt) {
       const dt = 1 / (4 * FRAMES);
       for (let step = 0; step < 4 && tilt < stopAt; step++) {
+        spin += mass * 9.81 * balance * Math.sin(tilt) / inertia * dt;
+        // Integrate quadratic drag at fixed tilt over this substep. Relative speed
+        // decays as v / (1 + k |v| dt), so drag alone cannot overshoot the wind.
         const speed = now * normal * Math.cos(tilt) - spin * centre;
-        const drag = 0.5 * AIR_DENSITY * DRAG * area * speed * Math.abs(speed);
-        const torque = mass * 9.81 * balance * Math.sin(tilt) + drag * centre;
-        spin += torque / inertia * dt;
+        const change = dragRate * centre * Math.abs(speed) * dt;
+        spin += speed / centre * change / (1 + change);
         tilt = Math.min(stopAt, tilt + spin * dt);
       }
       const obstacle = intercept?.(t, tilt);
