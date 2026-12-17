@@ -48,6 +48,18 @@ and the streets of boards outside the sample.
 
 Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
 
+## Rehearse the photo checks
+
+From `backend`, run `python -m tests.evidence_demo` instead of the usual server command.
+Each run creates a fresh sample register in `data/demo-*` and prints the folder with the drawn
+street views. The regular register stays unchanged.
+
+* [TON 0021](http://localhost:8000/corporation/#today/board-TON%200021) has an open tree review.
+  Compare the views, check the map filter and record a reason to finish the review.
+* [KOD 0057](http://localhost:8000/corporation/#notices/board-KOD%200057) has a notice and an
+  approved reference. Select **Verify removal** and try `3-wrong-street.jpg`, then
+  `2-board-removed.jpg`. Confirm only the matching view.
+
 ## Try a draft notice
 
 Open [sample KOD 0057](http://localhost:8000/corporation/#today/board-KOD%200057) on a fresh

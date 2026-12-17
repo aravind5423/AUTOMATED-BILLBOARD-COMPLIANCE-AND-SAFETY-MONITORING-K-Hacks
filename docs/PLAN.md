@@ -461,3 +461,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Added a local greenery comparison that ignores the advert and highlights a missing patch |
 | 17 Dec 2026 | Technician visits now check for greenery changes and keep tree reviews separate from board decisions |
 | 17 Dec 2026 | Tree reviews appear in Today, All boards and on the map. Officers compare the photos and record a decision |
+| 17 Dec 2026 | Added a repeatable local rehearsal with separate sample data for removal and greenery |
