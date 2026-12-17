@@ -23,3 +23,6 @@ uploads/
 .DS_Store
 .vscode/
 .idea/
+
+# The register and photos, made when the server runs
+/data/

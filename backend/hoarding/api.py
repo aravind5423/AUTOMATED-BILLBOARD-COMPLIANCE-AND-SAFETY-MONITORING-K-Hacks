@@ -1,17 +1,28 @@
-"""Web API. Also serves the 3D wind tunnel from web/."""
+"""Web API for the three interfaces. Also serves the pages in web/.
+
+There is no sign in yet, so anyone who can reach the server can use the staff routes.
+Fine for a demo on your own laptop, not for a public address.
+"""
+import os
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import fees, physics, rules
+from . import fees, inspect, physics, rules, sample
+from .measure import Measurement, MeasureRequest, measure
 from .models import Finding, Observation
+from .photos import Photo, Photos
+from .store import Store
 
-WEB = Path(__file__).resolve().parents[2] / "web"
-
-app = FastAPI(title="Billboard compliance and safety")
+ROOT = Path(__file__).resolve().parents[2]
+REPORTS_PER_HOUR = 20
 
 
 class Assessment(BaseModel):
@@ -22,6 +33,21 @@ class Assessment(BaseModel):
     simulate_url: str
 
 
+class CheckReply(inspect.CheckResult):
+    check_id: str
+
+
+class ReportRequest(BaseModel):
+    check_id: str
+    note: str = Field(default="", max_length=1000)
+    contact: str = Field(default="", max_length=80)
+
+
+class DecisionRequest(BaseModel):
+    action: inspect.Decision
+    note: str = Field(default="", max_length=1000)
+
+
 def simulate_url(o: Observation) -> str:
     """Link that opens this board in the wind tunnel."""
     q = {"w": o.width_m.value, "h": o.height_m.value, "c": o.clear_m.value}
@@ -30,18 +56,142 @@ def simulate_url(o: Observation) -> str:
     if o.certificate:
         k = o.certificate
         q["cert"] = f"{k.width_m},{k.height_m},{k.clear_m},{k.design_wind_kmh}"
-    return "/?" + urlencode(q, safe=",")
+    return "/simulation/?" + urlencode(q, safe=",")
 
 
-@app.post("/api/assess")
-def assess(o: Observation) -> Assessment:
-    """Check the rules, the failure wind speed and the lost fee for one board."""
-    # Assumes the certified size is also the licensed size.
-    k = o.certificate
-    lost = fees.yearly_shortfall(o.width_m.value, o.height_m.value, k.width_m, k.height_m) if k else None
-    return Assessment(findings=rules.check(o), safety=physics.assess(o),
-                      fee_shortfall_rs=lost, simulate_url=simulate_url(o))
+def create_app(data: Path | None = None) -> FastAPI:
+    """data is where the register and photos live. Tests pass a temporary folder."""
+    data = data or Path(os.environ.get("HOARDING_DATA", ROOT / "data"))
+    data.mkdir(parents=True, exist_ok=True)
+    store, photos = Store(data / "register.db"), Photos(data / "photos")
+    sample.fill(store)
+    photos.forget_unused({b["photo"] for b in store.boards()}
+                         | {r["photo"] for b in store.boards() for r in inspect.details(store, b["id"])["reports"]}
+                         | {v["data"]["photo_id"] for b in store.boards() for v in store.visits(b["id"])})
+    recent: dict[str, deque] = defaultdict(deque)
+    app = FastAPI(title="Chennai billboards")
+    app.state.store = store
 
+    @app.exception_handler(RequestValidationError)
+    async def explain(_: Request, error: RequestValidationError) -> JSONResponse:
+        """Give people one plain sentence instead of a list of technical errors."""
+        first = error.errors()[0]
+        own = first["type"] == "value_error"  # written by us, so it is already plain
+        text = first["msg"].removeprefix("Value error, ") if own else "Something in this form is missing or not valid"
+        return JSONResponse({"detail": text, "field": ".".join(map(str, first["loc"][1:]))}, status_code=422)
 
-# Mounted last so it does not hide the API routes.
-app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    def or_404(work, what: str):
+        try:
+            return work()
+        except KeyError:
+            raise HTTPException(404, f"{what} not found") from None
+
+    # Shared by both phone apps
+    @app.post("/api/photos")
+    async def add_photo(request: Request) -> Photo:
+        """Send the photo file itself as the body."""
+        try:
+            return photos.add(await request.body())
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/photos/{photo_id}")
+    def get_photo(photo_id: str) -> FileResponse:
+        path = photos.path(photo_id)
+        if path is None:
+            raise HTTPException(404, "Photo not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/api/measure")
+    def measure_only(r: MeasureRequest) -> Measurement:
+        try:
+            return measure(r)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    # Citizen
+    @app.post("/api/checks")
+    def check(r: inspect.CheckRequest) -> CheckReply:
+        try:
+            check_id, result = inspect.check(store, photos, r)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return CheckReply(check_id=check_id, **result.model_dump())
+
+    @app.post("/api/reports")
+    def report(r: ReportRequest, request: Request) -> dict:
+        # Behind a tunnel every request comes from one address, so use the forwarded one.
+        who = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+        times = recent[who]
+        while times and time.time() - times[0] > 3600:
+            times.popleft()
+        if len(times) >= REPORTS_PER_HOUR:
+            raise HTTPException(429, "Too many reports from this connection. Try again in an hour")
+        code = or_404(lambda: inspect.report(store, r.check_id, r.note, r.contact), "That check was")
+        times.append(time.time())
+        return {"code": code}
+
+    @app.get("/api/reports/{code}")
+    def track(code: str) -> dict:
+        found = store.report(code.strip().upper())
+        if found is None:
+            raise HTTPException(404, "No report has that code. Check it and try again")
+        board = store.board(found["board_id"])
+        steps = [s for s in store.log(board["id"]) if s["at"] >= found["at"]]
+        # Public view: what happened, without staff names or other people's reports.
+        return {"code": found["code"], "at": found["at"], "board_id": board["id"], "street": board["street"],
+                "zone_name": board["zone_name"], "state": board["state"],
+                "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] != "Citizen"]}
+
+    # Technician
+    def job_card(job: dict) -> dict:
+        b = store.board(job["board_id"])
+        keep = ("registered", "kind", "lat", "lon", "street", "zone_name", "ward", "road_width_m", "site",
+                "licensee", "licence_no", "licence_until", "certificate", "state", "photo", "sample")
+        return job | {"board": {"id": b["id"]} | {k: b[k] for k in keep},
+                      "measured": inspect.latest_measurement(store, b["id"])}
+
+    @app.get("/api/jobs")
+    def jobs() -> list[dict]:
+        return [job_card(j) for j in store.open_jobs()]
+
+    @app.get("/api/jobs/{job_id}")
+    def job(job_id: int) -> dict:
+        found = next((j for j in store.open_jobs() if j["id"] == job_id), None)
+        if found is None:
+            raise HTTPException(404, "This job is finished or does not exist")
+        return job_card(found)
+
+    @app.post("/api/jobs/{job_id}/visit")
+    def visit(job_id: int, r: inspect.VisitRequest) -> dict:
+        try:
+            return or_404(lambda: inspect.visit(store, photos, job_id, r), "This job was")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    # Corporation
+    @app.get("/api/boards")
+    def boards() -> list[dict]:
+        counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
+        return [b | {"reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"])} for b in store.boards()]
+
+    @app.get("/api/boards/{board_id}")
+    def board(board_id: str) -> dict:
+        return or_404(lambda: inspect.details(store, board_id), "Board")
+
+    @app.post("/api/boards/{board_id}/decisions")
+    def decide(board_id: str, r: DecisionRequest) -> dict:
+        return or_404(lambda: (inspect.decide(store, board_id, r.action, r.note),
+                               inspect.details(store, board_id))[1], "Board")
+
+    # One board with typed sizes. Handy for trying the rules and the wind tunnel.
+    @app.post("/api/assess")
+    def assess(o: Observation) -> Assessment:
+        k = o.certificate  # assumes the certified size is also the licensed size
+        lost = fees.yearly_shortfall(o.width_m.value, o.height_m.value, k.width_m, k.height_m) if k else None
+        return Assessment(findings=rules.check(o), safety=physics.assess(o),
+                          fee_shortfall_rs=lost, simulate_url=simulate_url(o))
+
+    # Mounted last so it does not hide the API routes.
+    app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
+    return app

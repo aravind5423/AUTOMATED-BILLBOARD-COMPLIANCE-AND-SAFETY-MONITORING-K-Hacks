@@ -15,7 +15,7 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn hoarding.api:app --reload
+uvicorn hoarding.server:app --reload
 ```
 
 | Open | What it is |
