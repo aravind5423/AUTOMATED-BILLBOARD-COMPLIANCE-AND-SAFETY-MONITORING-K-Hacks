@@ -79,7 +79,7 @@ a{color:inherit}
 <p>The wind's push on a flat board grows with the square of wind speed. Multiply by board area and by the height of its centre to get the tipping load at the base.</p>
 <p id="cal"></p>
 <p>This is a screening estimate. It ignores gust dynamics, the frame, shape effects and soil, so it can't certify a structure. The street, people and vehicles are sample content.</p>
-<p>Sources: <a href="https://citizenmatters.in/chennai-hoarding-rules-violations-gcc/">Citizen Matters on the Tamil Nadu rules</a>, <a href="https://www.freepressjournal.in/mumbai/ghatkopar-billboard-had-weak-foundation-vjti">Free Press Journal on the VJTI report</a>.</p></details>
+<p>Sources: <a href="https://ccmc.gov.in/img/upload/TN_Urban_LB_Rules_2023.pdf">Tamil Nadu Urban Local Bodies Rules, 2023, rules 322 and 326</a>, <a href="https://www.freepressjournal.in/mumbai/ghatkopar-billboard-had-weak-foundation-vjti">Free Press Journal on the VJTI report</a>.</p></details>
 </aside>
 <script src="vendor/three-0.160.0.min.js"></script>
 <script>{
@@ -94,10 +94,20 @@ const S=new T.Scene(),cam=new T.PerspectiveCamera(38,1,.5,600);
 const LIM=[[12,6],[10,4.5],[8,4]],FT=.3048;
 let s=Object.assign({p:0,w:15,h:9,c:3,a:100,wind:60,dir:1,road:0,ghost:true,bus:4},saved);
 let th=0,om=0,over=0,down=false,ramp=false,shake=0,view={az:.72,el:.2,r:46};
+// ---- a board sent by the API: /?w=15&h=9&c=3&road=32&cert=width,height,gap,designWind
+const CERT={w:12,h:6,c:3,v:180,sample:true};
+const fromUrl=()=>{const q=new URLSearchParams(location.search),n=k=>{const v=parseFloat(q.get(k));return v>0&&v<=100?v:null};
+ const w=n('w'),h=n('h'),c=n('c'),k=(q.get('cert')||'').split(',').map(Number),road=n('road');
+ if(w&&h&&c){Object.assign(s,{w,h,c});CERT.missing=true}
+ if(road>9)s.road=road>30?0:road>15?1:2;
+ if(k.length===4&&k.every(x=>x>0))Object.assign(CERT,{w:k[0],h:k[1],c:k[2],v:k[3],sample:false,missing:false})};
+fromUrl();const home={w:s.w,h:s.h,c:s.c};
 // ---- physics: tipping load = wind^2 * area * height of centre. Drag factor cancels out of the failure speed.
 const arm=()=>s.w*s.h*(s.c+s.h/2);
-const cap=()=>(s.p?49*49*(120*FT)**2*(4+60*FT):180*180*12*6*6)*s.a/100;
+const cap=()=>(s.p?49*49*(120*FT)**2*(4+60*FT):CERT.v**2*CERT.w*CERT.h*(CERT.c+CERT.h/2))*s.a/100;
 const vfail=()=>Math.sqrt(cap()/arm());
+// start calm enough that a weak board is still standing when the page opens
+const calm=()=>Math.min(60,Math.round(vfail()*.6));
 const lim=()=>s.p?[40*FT,40*FT]:LIM[s.road];
 // ---- scene
 const day=new T.Color('#f3cfa6'),gale=new T.Color('#5d6a70'),sky=new T.Color();
@@ -173,21 +183,21 @@ const puff=()=>{dm.opacity=.75;const L=s.c+s.h;for(let i=0;i<DN;i++){dp.set([(Ma
 // ---- readouts
 const set=(i,t)=>{if($(i).textContent!==t)$(i).textContent=t},f=x=>x.toFixed(1)+' m';
 const panel=()=>{const v=vfail(),top=s.c+s.h,[lw,lh]=lim();$('vf').innerHTML=Math.round(v)+' <small>km/h</small>';
- $('vf').style.color=v<=s.wind?'var(--bad)':v<150?'#a34700':'var(--ok)';
+ $('vf').style.color=v<=s.wind?'var(--bad)':v<150||CERT.missing&&!s.p?'#a34700':'var(--ok)';
  $('say').textContent=s.p?(down?'Down. On 13 May 2024 the real collapse killed 17 people.':'Wind speed at which the base gives way. The wind reached 87 km/h that day.')
-  :down?'Down. The base could not hold this board.':v>=179.5?'The board should stand up to the 180 km/h in its certificate.':'Expected failure wind speed. The certificate was issued for a 12 × 6 m board at 180 km/h.';
+  :down?'Down. The base could not hold this board.':CERT.missing?`No certificate was given, so the real strength is unknown. This number assumes one for a ${CERT.w} × ${CERT.h} m board at ${CERT.v} km/h.`:v>=CERT.v-.5?`The board should stand up to the ${CERT.v} km/h in its ${CERT.sample?'sample ':''}certificate.`:`Expected failure wind speed. The ${CERT.sample?'sample ':''}certificate is for a ${CERT.w} × ${CERT.h} m board at ${CERT.v} km/h.`;
  for(const[k,u]of[['w',' m'],['h',' m'],['c',' m'],['a',' %'],['wind',' km/h']]){$(k).value=s[k];set('o-'+k,(u===' m'?(+s[k]).toFixed(1):Math.round(s[k]))+u)}
  const ru=[['Width',s.w,lw],['Height',s.h,lh]];if(!s.p)ru.push(['Top above ground',top,10]);
  $('rules').innerHTML=ru.map(([n,a,b])=>`<li class="${a>b+.051?'x':''}"><span>${n} ${a.toFixed(1)} of ${b.toFixed(1)} m</span><b>${a>b+.051?(a-b).toFixed(1)+' m over':'Within limit'}</b></li>`).join('');
  set('tw',f(s.w));set('th',f(s.h));set('tl',`Legal ${lw.toFixed(1)} × ${lh.toFixed(1)} m`);
  $('law').hidden=!!s.p;$('road').value=s.road;$('ghost').checked=s.ghost;
- $('cal').textContent=s.p?'For this scene the strength is set so the 120 × 120 ft board fails at 49 km/h, the figure in the VJTI report. The 4 m gap below the board and the site layout are assumed. The limit shown is the 40 × 40 ft Mumbai limit.':'Strength is set by the stability certificate: here, a 12 × 6 m board with a 3 m gap, good for 180 km/h. A bigger or higher board on the same base fails sooner. Both certificate figures are sample values.';
+ $('cal').textContent=s.p?'For this scene the strength is set so the 120 × 120 ft board fails at 49 km/h, the figure in the VJTI report. The 4 m gap below the board and the site layout are assumed. The limit shown is the 40 × 40 ft Mumbai limit.':'Strength is set by the stability certificate: here, '+`a ${CERT.w} × ${CERT.h} m board with a ${CERT.c} m gap, good for ${CERT.v} km/h. A bigger or higher board on the same base fails sooner.${CERT.sample?' These certificate figures are sample values.':''}`;
  for(const i of[0,1]){$('p'+i).setAttribute('aria-pressed',s.p===i);$('d'+i).setAttribute('aria-pressed',s.dir===i*2-1)}};
 const crush=on=>{const L=s.c+s.h,i=(x,z)=>on&&!s.p&&Math.abs(x)<s.w/2+1.5&&z*s.dir>-1&&z*s.dir<L+1;for(const p of people){const q=on&&p.r.visible;p.o.children[0].visible=p.o.children[1].visible=!q;p.r.position.y=q?.8:.06}for(const c of cars)c.g.scale.y=i(c.g.position.x,c.g.position.z)?.1:1;stop.children.slice(0,5).forEach(m=>m.visible=!i(s.bus,4.1))};
 const stand=()=>{crush(false);th=om=over=0;down=false;dm.opacity=0};
 const change=(re=true)=>{if(re){stand();build()}panel()};
-const scene=p=>{s.p=p;ramp=false;Object.assign(s,p?{w:120*FT,h:120*FT,c:4,a:100,wind:30,dir:1}:{w:15,h:9,c:3,a:100,wind:60,dir:1});fit();paint();change()};
-const fit=()=>{const p=s.p;$('w').max=p?40:20;$('h').max=p?40:14;street.visible=!p;pump.visible=!!p;view.r=p?112:46;view.el=p?.17:.2;view.az=.72};
+const scene=p=>{s.p=p;ramp=false;Object.assign(s,p?{w:120*FT,h:120*FT,c:4,a:100,wind:30,dir:1}:{...home,a:100,dir:1});if(!p)s.wind=calm();fit();paint();change()};
+const fit=()=>{const p=s.p;$('w').max=p?40:Math.max(20,home.w);$('h').max=p?40:Math.max(14,home.h);$('c').max=Math.max(8,home.c);street.visible=!p;pump.visible=!!p;view.r=p?112:46;view.el=p?.17:.2;view.az=.72};
 // ---- controls
 for(const k of['w','h','c','a'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;change();k<'b'||k==='c'||paint()});
 $('wind').addEventListener('input',e=>{ramp=false;s.wind=+e.target.value;panel()});
@@ -224,14 +234,14 @@ const step=dt=>{time+=dt;const L=s.c+s.h,load=(s.wind/vfail())**2;
  for(const p of people){p.o.getWorldPosition(pv);const i=!s.p&&inz(pv.x,pv.z);p.r.visible=i;n+=i}for(const c of cars)m+=!s.p&&inz(c.g.position.x,c.g.position.z,.8);
  set('np',s.p?'Not modelled':String(n));set('nv',s.p?'Not modelled':String(m));
  set('ld',Math.round(load*100)+' %');$('lb').style.width=Math.min(100,load*100)+'%';$('lb').style.background=load>=1?'var(--bad)':load>.6?'#c96a12':'var(--ok)';
- $('vf').style.color=load>=1||down?'var(--bad)':vfail()<150?'#a34700':'var(--ok)';
+ $('vf').style.color=load>=1||down?'var(--bad)':vfail()<150||CERT.missing&&!s.p?'#a34700':'var(--ok)';
  const g=Math.min(1,s.wind/170);sky.copy(day).lerp(gale,g);S.fog.color.copy(sky);if(s.p){S.fog.near=160;S.fog.far=420}else{S.fog.near=90;S.fog.far=260}sun.intensity=2.6-1.5*g;hemi.intensity=1.5-.3*g;
  const r=view.r*Math.max(1,1.25/cam.aspect),ty=s.p?15:5.5,tz=s.p?12:5;shake=Math.max(0,shake-dt*1.6);
  cam.position.set(Math.sin(view.az)*Math.cos(view.el)*r+shake*Math.sin(time*70)*.5,ty+Math.sin(view.el)*r+shake*Math.cos(time*83)*.4,tz+Math.cos(view.az)*Math.cos(view.el)*r);cam.lookAt(0,ty,tz);
  rig.updateMatrixWorld();cam.updateMatrixWorld();tag('tw',0,s.c+s.h+(s.p?2:.9),.4,!down);tag('th',s.w/2+(s.p?3:1.4),s.c+s.h*.62,.4,!down);const[lw]=lim();tag('tl',-lw*.2,s.c-(s.p?1.6:.7),.5,s.ghost&&!down);
  set('tz','Fall zone, '+(L).toFixed(0)+' m deep');tag('tz',s.p?-s.w/2:-s.w/2,.2,s.dir*L*.8,true,false)};
 const frame=t=>{const dt=Math.min(.05,(t-t0)/1000);t0=t;step(dt);R.render(S,cam);requestAnimationFrame(frame)};
-fit();paint();change();document.fonts?.load('800 40px "Anek Latin"').then(paint);requestAnimationFrame(frame);
+s.wind=calm();fit();paint();change();document.fonts?.load('800 40px "Anek Latin"').then(paint);requestAnimationFrame(frame);
 window.sim={s,step,vfail,state:()=>({th,down})}};
 start({});
 }</script></body></html>
