@@ -8,11 +8,13 @@ import { heading, posts, postRadius } from './physics.js';
 import { traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { effects } from './effects.js';
+import { buildCity } from './city.js';
+import { plant } from './greenery.js';
+import { life } from './life.js';
 
 const REACH = 150; // metres shown around the board
 const INK = '#211a14', ORANGE = '#f76b2d', RED = '#cf1020';
-const GROUND = '#ebe4d4', PAVEMENT = '#fbf8f0', GREEN = '#b5d690', WATER = '#9fcfe8';
-const ROOF = new T.Color('#fffcf5'), WALL = new T.Color('#f3eee5');
+const GROUND = '#e9e5da', PAVEMENT = '#f7f5ee', GREEN = '#a9cf84', WATER = '#9fcfe8';
 // Bigger roads lie over smaller ones. [colour, height above ground]
 const ROADS = { motorway: ['#7a7773', 0.2], trunk: ['#7a7773', 0.2], primary: ['#7a7773', 0.2], secondary: ['#86827d', 0.18], tertiary: ['#938e88', 0.16] };
 const SMALL_ROAD = ['#a5a099', 0.14], PATH = ['#d9ccb2', 0.11], RAIL = ['#6b6460', 0.12];
@@ -23,13 +25,22 @@ const still = matchMedia('(prefers-reduced-motion:reduce)');
 const at = ([x, y], h = 0) => new T.Vector3(x, h, -y);
 const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
 
-/** Cut a material off at the edge of the area shown. */
-function clipped(material, reach = REACH + 8) {
+/** Cut a material off at the edge of the area shown. grain gives ground a worn, uneven look. */
+function clipped(material, reach = REACH + 8, grain = 0, grass = 0) {
+  material.customProgramCacheKey = () => `clipped ${reach} ${grain} ${grass}`;
   material.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSpot;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot=(modelMatrix*vec4(position,1.)).xz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSpot;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif(length(vSpot)>${reach.toFixed(1)})discard;`);
+    if (grain) {
+      s.fragmentShader = s.fragmentShader.replace('varying vec2 vSpot;', `varying vec2 vSpot;
+        float bit(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
+        float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(bit(i),bit(i+vec2(1,0)),f.x),mix(bit(i+vec2(0,1)),bit(i+vec2(1,1)),f.x),f.y);}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb*=1.+${grain.toFixed(3)}*(soft(vSpot*.09)+.6*soft(vSpot*.5)+.35*soft(vSpot*2.6)*(1.-smoothstep(.2,1.2,fwidth(vSpot.x)+fwidth(vSpot.y)))-.95);
+        ${grass ? `float turf=smoothstep(.52,.74,soft(vSpot*.06+7.)*.7+soft(vSpot*.33)*.3);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.66,.30)*(.85+.3*soft(vSpot*1.4)),turf*${grass.toFixed(2)});` : ''}`);
+    }
   };
   return material;
 }
@@ -119,14 +130,14 @@ export function createScene(host, { street, board, onPick }) {
   const paint = (colour, extra = {}) => new T.MeshLambertMaterial({ color: colour, side: T.DoubleSide, ...extra });
 
   /* ---------- Ground, parks and water ---------- */
-  const slab = new T.Mesh(new T.CylinderGeometry(REACH + 8, REACH + 5, 7, 128).translate(0, -3.5, 0), [paint('#d9c9aa'), paint(GROUND), paint('#cdbb98')]);
+  const slab = new T.Mesh(new T.CylinderGeometry(REACH + 8, REACH + 5, 7, 128).translate(0, -3.5, 0), [paint('#d9c9aa'), clipped(paint(GROUND), undefined, 0.09, 0.62), paint('#cdbb98')]);
   slab.receiveShadow = true;
   scene.add(slab);
   for (const a of street.areas) {
     const ring = a.p[0][0] === a.p.at(-1)[0] && a.p[0][1] === a.p.at(-1)[1];
     if (a.k !== 'stream' && !ring) continue;
     const g = a.k === 'stream' ? strip(a.p, 5, 0.06) : flat(a.p.slice(0, -1), a.k === 'water' ? 0.07 : 0.05);
-    const m = new T.Mesh(g, clipped(paint(a.k === 'green' ? GREEN : WATER)));
+    const m = new T.Mesh(g, clipped(paint(a.k === 'green' ? GREEN : WATER), undefined, a.k === 'green' ? 0.22 : 0.06));
     m.receiveShadow = true;
     scene.add(m);
   }
@@ -223,45 +234,18 @@ export function createScene(host, { street, board, onPick }) {
     deck.userData.pick = () => ({ type: 'bridge', name: r.name ? plain(r.name) : (r.kind === 'rail' ? 'Raised rail line' : 'Flyover'), width: r.width, height: top, built: !r.being_built });
   }
 
-  /* ---------- Buildings: plain blocks at their real size ---------- */
+  /* ---------- Buildings: their real shape and height, with invented fronts and roofs ---------- */
   const shown = street.buildings.filter((b) => b.p.some(([x, y]) => Math.hypot(x, y) < REACH));
-  const blocks = [], owner = [], edges = [];
-  for (const [n, b] of shown.entries()) {
-    const g = new T.ExtrudeGeometry(polygon(b.p), { depth: b.h, bevelEnabled: false }).rotateX(-Math.PI / 2);
-    const solid = g.index ? g.toNonIndexed() : g;
-    solid.deleteAttribute('uv');
-    solid.computeVertexNormals();
-    const normal = solid.attributes.normal, tint = new Float32Array(normal.count * 3);
-    const shade = 0.97 + 0.03 * Math.sin(n * 12.9); // neighbours differ a little, so shapes stay readable
-    for (let i = 0; i < normal.count; i++) {
-      const c = normal.getY(i) > 0.5 ? ROOF : WALL;
-      tint.set([c.r * shade, c.g * shade, c.b * shade], i * 3);
-    }
-    solid.setAttribute('color', new T.BufferAttribute(tint, 3));
-    blocks.push(solid);
-    for (let i = 0; i < normal.count / 3; i++) owner.push(n);
-    edges.push(new T.EdgesGeometry(solid, 30));
-  }
-  let city = null;
-  if (blocks.length) {
-    city = new T.Mesh(T.mergeGeometries(blocks), new T.MeshLambertMaterial({ vertexColors: true }));
-    city.castShadow = city.receiveShadow = true;
-    scene.add(city);
-    const line = new T.LineSegments(T.mergeGeometries(edges), new T.LineBasicMaterial({ color: '#a89e8c', transparent: true, opacity: 0.6 }));
-    scene.add(line);
-  }
+  const built = shown.length ? buildCity(shown, street.roads) : null;
+  const city = built?.mesh ?? null, owner = built?.owner;
+  if (built) scene.add(built.mesh, built.outline, built.extras);
   const chosen = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ color: '#ffd9a8', emissive: '#6b3a12', emissiveIntensity: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   chosen.visible = false;
   scene.add(chosen);
 
-  /* ---------- Trees and bus stops, only where they are mapped ---------- */
-  if (street.trees.length) {
-    const trunk = new T.InstancedMesh(new T.CylinderGeometry(0.22, 0.3, 3, 6).translate(0, 1.5, 0), paint('#8a6f52'), street.trees.length);
-    const crown = new T.InstancedMesh(new T.IcosahedronGeometry(2.6, 2).scale(1, 1.15, 1).translate(0, 5.2, 0), paint('#7fa758'), street.trees.length);
-    const m = new T.Matrix4();
-    street.trees.forEach(([x, y], i) => { const s = 0.85 + (i * 0.37 % 0.4); m.makeScale(s, s, s).setPosition(x, 0, -y); trunk.setMatrixAt(i, m); crown.setMatrixAt(i, m); });
-    for (const t of [trunk, crown]) { t.castShadow = true; scene.add(t); }
-  }
+  /* ---------- Mapped trees and bus stops, and invented greenery and lamps ---------- */
+  const plants = plant(life(street, REACH), street.trees);
+  scene.add(plants.group, plants.known);
   for (const [x, y] of street.stops) {
     const stop = new T.Group();
     const roof = new T.Mesh(new T.BoxGeometry(5, 0.2, 1.8), paint('#2f6f8f')); roof.position.y = 2.6;
@@ -552,7 +536,7 @@ export function createScene(host, { street, board, onPick }) {
       const turns = [0.34, 0.6, 0.9].flatMap((rise) => [50, -50, 75, -75, 25, -25, 110, -110, 150, -150].map((turn) => [turn, rise]));
       return clear(turns, ([turn, rise]) => place(towards + turn, Math.max(46, size.width * 3.6) * (tall ? 1.15 : 1), rise, tall ? -3 : 3));
     },
-    side: () => place(street.facing + 88, 62, 0.14, (size.gap + size.height) * 0.45),
+    side: () => clear([88, -88, 80, -80], (turn) => place(street.facing + turn, 62, 0.14, (size.gap + size.height) * 0.45)),
   };
   function fly(to, seconds = 1.1) {
     const from = { target: controls.target.clone(), eye: camera.position.clone() };
@@ -650,6 +634,8 @@ export function createScene(host, { street, board, onPick }) {
       elapsed += dt;
       drive(elapsed);
     }
+    const blown = heading(from + 180);
+    plants.blow(still.matches ? 0 : replay?.t ?? elapsed, still.matches ? 0 : speed, blown);
     weather.shower(replay?.t ?? elapsed, still.matches ? 0 : precipitation, speed, from);
     weather.burst(still.matches ? null : replay?.impact, replay ? replay.t - replay.landedAt : 0,
       size.width, towards, precipitation > 0);
@@ -677,6 +663,11 @@ export function createScene(host, { street, board, onPick }) {
       if (layer === 'speeds') { layers.speeds = on; heat.visible = on && Boolean(flow); }
       if (layer === 'fall') { zone.visible = on; zoneEdge.visible = on; }
       if (layer === 'names') names.visible = on;
+      if (layer === 'detail') {
+        plants.group.visible = on;
+        if (built) { built.extras.visible = on; built.uniforms.detail.value = on ? 1 : 0; }
+        renderer.shadowMap.needsUpdate = true;
+      }
       if (layer === 'sizes') layers.sizes = on;
     },
     get sizesShown() { return measures.visible; },
