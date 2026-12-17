@@ -329,13 +329,14 @@ Heights, for 1,160 buildings near the 18 sample boards: 1,113 measured from sate
 the map and 45 estimated. Four buildings with a known number of floors came out at 2.6 to 4.5 m a
 floor, which is believable.
 
-**How the street looks.** Outlines, heights, roads, parks and water are from the map. Wall colours,
-windows, balconies, shop signs, roof tanks, street lamps, grass and most trees are invented, the same
-way each time a street opens. They are drawn for people only: the wind and the fall never see them.
-Trees keep off roads and buildings, and away from the board so nothing hides it. They lean with the
-wind. **Building and tree detail** under What to show turns it all off and leaves plain blocks.
-`city.js` draws the fronts on the graphics card, `life.js` decides where plants go and `greenery.js`
-draws them.
+**How the street looks.** Soft and pale like a 3D map app, after two references: nearly white buildings
+with faint windows on the larger ones, slate main roads, flat green parks with round trees, and small
+names of mapped places. Outlines, heights, roads, parks, water and names are from the map. Wall
+colours, windows and most trees are invented, the same way each time a street opens. They are drawn for
+people only: the wind and the fall never see them. Trees keep off roads and buildings, and away from
+the board so nothing hides it. They lean with the wind. **Windows and extra trees** under What to show
+turns them off. `city.js` draws the buildings, `life.js` decides where trees go, `greenery.js` draws
+them and `places.js` writes the names.
 
 Known limits:
 
@@ -527,7 +528,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Who owns which track? | Not decided |
 | Can an officer undo a decision? | Not yet. Sending a technician reopens the board |
 | Do staff need to sign in? | Not for the demo. Needed before any public address |
-| What should the map look like? | Nearly flat, slight tilt, small 3D boards. Streets as lively, softly drawn buildings |
+| What should the map look like? | Nearly flat, slight tilt, small 3D boards. Streets pale and simple, like a 3D map app |
 
 ## Rules we keep to
 
@@ -577,3 +578,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Simulation settings made simpler: the forecast hour, scenario time and wind degrees are gone. The compass sets the direction |
 | 17 Dec 2026 | The board is outlined automatically. Citizens and technicians tap once instead of five times, with a swipe or the old taps as a backup |
 | 17 Dec 2026 | Simulation streets come alive: windows, shops, balconies, roof tanks, parks, street lamps and trees that sway with the wind |
+| 17 Dec 2026 | Street look simplified after two map references: pale buildings with faint windows, simple trees, place names. Shops, roof tanks, palms and lamps removed |
