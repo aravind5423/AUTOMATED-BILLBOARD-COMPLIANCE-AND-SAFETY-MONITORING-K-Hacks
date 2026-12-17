@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
-from hoarding.compare import Reference, Unclear, align, removal
+from hoarding.compare import Reference, Unclear, align, greenery, removal, significant_loss
 
 CORNERS = [(0.325, 0.2), (0.725, 0.2), (0.725, 0.5), (0.325, 0.5)]
 
@@ -53,3 +53,24 @@ def test_reject_duplicate_replacement_wrong_site_and_blank(after):
 def test_bad_reference(points):
     with pytest.raises(ValueError):
         Reference(photo_id="a" * 16, corners=points)
+
+
+def test_tree_missing_after_a_small_camera_move():
+    result = greenery(align(street(), street(tree=False, shift=True), CORNERS))
+    assert result["status"] == "loss" and result["before_pct"] > result["after_pct"]
+    x, y, w, h = result["box"]
+    assert x < 133 / 800 < x + w and y < 205 / 600 < y + h
+
+
+def test_green_advert_and_camera_motion_do_not_count_as_a_tree():
+    before = street(colour=(15, 155, 20))
+    result = greenery(align(before, street(shift=True), CORNERS))
+    assert result["status"] == "stable" and result["box"] is None
+    assert abs(result["before_pct"] - result["after_pct"]) < 1
+
+
+def test_greenery_thresholds_include_both_boundaries():
+    assert significant_loss(200, 1000, 10000)
+    assert not significant_loss(199, 900, 10000)
+    assert not significant_loss(200, 1001, 10000)
+    assert not significant_loss(0, 0, 10000)

@@ -105,3 +105,49 @@ def removal(pair: Pair) -> dict:
     if outline.sum() >= 80 and retained[outline].mean() > 0.55:
         raise Unclear("The outline still appears in the photo. Check that the whole board was taken down")
     return {"matches": pair.matches, "changed_pct": round(changed * 100)}
+
+
+def _green(image: np.ndarray) -> np.ndarray:
+    # Broad green hues, with enough saturation and light to distinguish them from grey shadows.
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (32, 48, 38), (90, 255, 255))
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+
+def significant_loss(missing: int, original: int, visible: int) -> bool:
+    """Screening defaults. Require one patch covering 2% of the view and 20% of original green."""
+    return visible > 0 and original > 0 and missing * 50 >= visible and missing * 5 >= original
+
+
+def greenery(pair: Pair) -> dict:
+    """Compare the same background pixels. Colour loss is a lead for a visit, never proof of cutting."""
+    valid = pair.visible & (cv2.dilate(pair.board, np.ones((21, 21), np.uint8)) == 0)
+    total = int(valid.sum())
+    if total < pair.visible.size * 0.3:
+        raise Unclear("Too little of the surrounding street is visible")
+    for image in (pair.before, pair.after):
+        light = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)[valid]
+        if np.median(light) < 40 or np.median(light) > 235:
+            raise Unclear("Retake the photo in similar daylight")
+    before, after = (_green(image) for image in (pair.before, pair.after))
+    original = int(((before > 0) & valid).sum())
+    current = int(((after > 0) & valid).sum())
+    # Allow a little movement at the edges of leaves, then group nearby losses.
+    kernel = np.ones((9, 9), np.uint8)
+    missing = valid & (before > 0) & (cv2.dilate(after, kernel) == 0)
+    groups = cv2.dilate(missing.astype(np.uint8), kernel)
+    count, labels = cv2.connectedComponents(groups)
+    patch = 0
+    box = None
+    if count > 1:
+        sizes = np.bincount(labels[missing])
+        largest = int(sizes.argmax())
+        patch = int(sizes[largest])
+        if significant_loss(patch, original, total):
+            y, x = np.where((labels == largest) & missing)
+            h, w = valid.shape
+            box = [round(float(v), 4) for v in (x.min() / w, y.min() / h,
+                   (x.max() - x.min() + 1) / w, (y.max() - y.min() + 1) / h)]
+    return {"status": "loss" if box else "stable", "matches": pair.matches, "box": box,
+            "before_pct": round(100 * original / total, 1), "after_pct": round(100 * current / total, 1),
+            "patch_pct": round(100 * patch / total, 1)}

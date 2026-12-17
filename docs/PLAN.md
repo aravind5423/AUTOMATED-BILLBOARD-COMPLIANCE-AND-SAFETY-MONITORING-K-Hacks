@@ -226,6 +226,10 @@ reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
 ### Tree check
 
 * Save a photo when a board is approved. Compare the greenery at each visit.
+* Compare only the overlapping street outside the approved board outline. A missing patch
+  must cover at least 2% of the shared background and 20% of the original green pixels.
+  These are screening defaults to test in the field, not legal thresholds. Colour alone
+  cannot tell a tree from a green wall, a vehicle or changing light.
 * Satellite images are a hint only. [One study found the loss of single large trees with 73 to
   78% balanced accuracy](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
 * Ask about a Green Committee permit before flagging. Storms and legal pruning also remove leaves.
@@ -451,3 +455,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Match landmarks outside the board with OpenCV for offline use without downloading model weights |
 | 17 Dec 2026 | The API requires a matched site photo and officer confirmation before recording removal |
 | 17 Dec 2026 | Tested removal in Chrome with drawn streets. A different street failed and the matching view closed the case |
+| 17 Dec 2026 | Added a local greenery comparison that ignores the advert and highlights a missing patch |
