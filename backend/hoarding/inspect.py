@@ -15,6 +15,7 @@ from .models import Certificate, Finding, Kind, Measured, Observation, Status
 from .photos import Photos
 from .store import Store, now
 
+OFFICER_NOTE = "Officer note"  # log entries the public never sees
 LEAN_LIMIT_DEG = 3
 LEAN_TRUST_DEG = 2  # ignore a lean reading less exact than this
 NOTICE_DAYS = 7  # rule 329
@@ -120,10 +121,10 @@ def against_licence(m: Measurement, cert: dict) -> Status:
 
 def findings_for(m: Measurement | None, board: dict | None, kind: Kind,
                  facts: dict | None = None, site: str | None = None, road: float | None = None) -> list[Finding]:
-    if m is None:
-        return []
+    """Check every rule we can. Without a measurement the size rules come back as not checked."""
+    sizes = {"width_m": m.width_m, "height_m": m.height_m, "clear_m": m.clear_m} if m else {}
     return rules.check(Observation(
-        kind=kind, width_m=m.width_m, height_m=m.height_m, clear_m=m.clear_m,
+        kind=kind, **sizes,
         road_width_m=road or (board or {}).get("road_width_m"),
         site=site or (board or {}).get("site"), facts=facts or {}))
 
@@ -215,6 +216,8 @@ def check(store: Store, photos: Photos, r: CheckRequest) -> tuple[str, CheckResu
         reasons.append("Reports give different sizes")
 
     danger = Problem.LOOSE in r.problems
+    if danger:  # the technician must see this before anything else
+        reasons = ["Parts hanging loose. Keep people away"] + [x for x in reasons if x != health.title]
     order = [State.BREAKS_RULE, State.NOT_REGISTERED, State.NEEDS_TECHNICIAN]
     worst = min((row for row in (size, place, health) if row.state in order),
                 key=lambda row: order.index(row.state), default=None)
@@ -274,7 +277,11 @@ def report(store: Store, check_id: str, note: str, contact: str) -> str:
 
     board = store.board(board_id)
     if result.state is not State.OK:
-        if board["registered"]:
+        if not board["registered"]:
+            # Opens the record again if it was closed or taken down.
+            store.update_board(board_id, state=State.NOT_REGISTERED.value, state_why=result.place.title)
+        elif board["state"] != State.BREAKS_RULE.value or result.state is State.BREAKS_RULE:
+            # A public photo can raise an alarm but not lower one.
             store.update_board(board_id, state=result.state.value if result.state is not State.UNKNOWN
                                else State.NEEDS_TECHNICIAN.value, state_why=result.headline)
         if store.open_job(board_id) is None:
@@ -302,6 +309,11 @@ def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
     elif health.state is not State.OK:
         # A technician has been, so this now waits for the corporation.
         state, why = State.BREAKS_RULE, f"Needs repair: {health.detail[0].lower()}{health.detail[1:]}"
+    elif m is None:
+        # Never call a board fine when its size is still a guess.
+        state, why = State.NEEDS_TECHNICIAN, "Visited, but not measured"
+    elif size.state is State.NEEDS_TECHNICIAN:
+        state, why = State.NEEDS_TECHNICIAN, size.title
     else:
         state, why = State.OK, "Checked on site, no problem found"
 
@@ -328,24 +340,44 @@ def decide(store: Store, board_id: str, action: Decision, note: str) -> dict:
     """Record what an officer decided."""
     if store.board(board_id) is None:
         raise KeyError(board_id)
-    extra = f". {note}" if note else ""
+    if note:
+        store.add_log(board_id, OFFICER_NOTE, note)
     if action is Decision.SEND_TECHNICIAN:
         store.add_job(board_id, [note or "An officer asked for a visit"])
-        store.add_log(board_id, "Officer", "Sent a technician" + extra)
+        store.add_log(board_id, "Officer", "Sent a technician")
     elif action is Decision.NOTICE_SENT:
         store.update_board(board_id, notice_at=now())
-        store.add_log(board_id, "Officer", f"Notice sent. The owner has {NOTICE_DAYS} days to reply" + extra)
+        store.add_log(board_id, "Officer", f"Notice sent. The owner has {NOTICE_DAYS} days to reply")
     elif action is Decision.REMOVED:
-        store.update_board(board_id, state="removed", state_why="Taken down")
-        store.add_log(board_id, "Officer", "Marked as taken down" + extra)
+        store.update_board(board_id, state="removed", state_why="Taken down", notice_at=None)
+        store.add_log(board_id, "Officer", "Marked as taken down")
     else:
-        store.update_board(board_id, state=State.OK.value, state_why="Closed by an officer", notice_at=None)
-        store.add_log(board_id, "Officer", "Closed with no action" + extra)
+        # Closing a board nobody registered does not make it registered, so it is not "ok".
+        state = State.OK.value if store.board(board_id)["registered"] else "closed"
+        store.update_board(board_id, state=state, state_why="Closed by an officer", notice_at=None)
+        store.add_log(board_id, "Officer", "Closed with no action")
     if action in (Decision.REMOVED, Decision.NO_ACTION):
         job = store.open_job(board_id)
         if job:
             store.finish_job(job["id"])
     return store.board(board_id)
+
+
+def is_urgent(store: Store, board: dict) -> bool:
+    """Are parts hanging loose, as far as the last visit and any later report say?"""
+    if board["state"] not in (State.BREAKS_RULE, State.NOT_REGISTERED, State.NEEDS_TECHNICIAN):
+        return False
+    last = next(iter(store.visits(board["id"])), None)
+    if last and Problem.LOOSE in last["data"]["problems"]:
+        return True
+    return any(Problem.LOOSE in r["request"]["problems"] for r in store.reports(board["id"])
+               if last is None or r["at"] > last["at"])
+
+
+def latest_news(store: Store, board_id: str) -> dict | None:
+    """The newest thing a person did. System entries only follow from those."""
+    log = store.log(board_id)
+    return next((e for e in log if e["who"] not in ("System", OFFICER_NOTE)), log[0] if log else None)
 
 
 def latest_measurement(store: Store, board_id: str) -> dict | None:
@@ -367,15 +399,16 @@ def details(store: Store, board_id: str) -> dict:
     cert, size = board["certificate"], latest_measurement(store, board_id)
     w, h, gap = ((size["width_m"]["value"], size["height_m"]["value"], size["clear_m"]["value"]) if size
                  else (cert["width_m"], cert["height_m"], cert["clear_m"]) if cert else (None, None, None))
+    too_big = bool(cert and size) and against_licence(Measurement(**size), cert) is Status.VIOLATION
     fails = physics.failure_wind(w, h, gap, Certificate(**cert)) if cert and w else None
     visits = store.visits(board_id)
     due = None
     if board["notice_at"]:
         due = (datetime.fromisoformat(board["notice_at"]) + timedelta(days=NOTICE_DAYS)).astimezone(timezone.utc).isoformat()
     return board | {
-        "measured": size, "failure_wind_kmh": round(fails) if fails else None,
+        "urgent": is_urgent(store, board), "measured": size, "failure_wind_kmh": round(fails) if fails else None,
         "fall_depth_m": round(gap + h, 1) if w else None,
-        "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if cert and size else None,
+        "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if too_big else None,
         "findings": visits[0]["data"]["findings"] if visits else
                     next((r["result"]["findings"] for r in store.reports(board_id)), []),
         "job": store.open_job(board_id), "visits": visits, "log": store.log(board_id), "notice_due": due,

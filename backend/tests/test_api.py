@@ -132,10 +132,72 @@ def test_assess_still_joins_rules_physics_and_fees(client, oversized):
 
 
 def test_serves_the_wind_tunnel(client):
-    assert "Hoarding wind tunnel" in client.get("/simulation/").text
+    assert "Wind tunnel" in client.get("/simulation/").text
 
 
 def test_streets_can_be_picked_by_hand(client):
     streets = client.get("/api/streets").json()
     assert streets and set(streets[0]) == {"street", "zone_name", "lat", "lon"}
     assert [s["street"] for s in streets] == sorted(s["street"] for s in streets)
+
+
+def job_for(client, **check):
+    """Report a board and return the job that this opens."""
+    body = {"lat": 13.0405, "lon": 80.2480, "problems": ["torn"]} | check
+    client.post("/api/reports", json={"check_id": client.post("/api/checks", json=body).json()["check_id"]})
+    return client.get("/api/jobs").json()[0]["id"]
+
+
+def test_answers_count_even_when_the_board_was_not_measured(client):
+    board = client.post(f"/api/jobs/{job_for(client)}/visit",
+                        json={"technician": "Kumar", "facts": {"covers_traffic_sign": True}}).json()
+    assert board["state"] == "breaks_rule"
+    assert "traffic sign" in board["state_why"]
+
+
+def test_a_visit_with_nothing_measured_never_clears_a_board(client):
+    board = client.post(f"/api/jobs/{job_for(client)}/visit", json={"technician": "Kumar"}).json()
+    assert (board["state"], board["state_why"]) == ("needs_technician", "Visited, but not measured")
+
+
+def test_no_fee_is_claimed_for_a_difference_within_the_margin(client):
+    job = job_for(client)
+    client.post(f"/api/jobs/{job}/visit", json={"technician": "Kumar", "points": taps(width=12.1)})
+    assert not client.get("/api/boards/TEY 0142").json()["fee_lost_rs"]
+
+
+def test_officer_notes_stay_out_of_the_public_view(client):
+    check = client.post("/api/checks", json={"lat": 13.0405, "lon": 80.2480, "problems": ["torn"]}).json()
+    code = client.post("/api/reports", json={"check_id": check["check_id"]}).json()["code"]
+    client.post("/api/boards/TEY 0142/decisions", json={"action": "notice_sent", "note": "Owner is hard to reach"})
+    assert "hard to reach" not in client.get(f"/api/reports/{code}").text
+    assert "hard to reach" in client.get("/api/boards/TEY 0142").text
+
+
+def test_closing_an_unregistered_board_does_not_clear_it_and_a_new_report_reopens_it(client):
+    spot = {"lat": 13.0600, "lon": 80.2300}
+    job_for(client, **spot)
+    board = next(b for b in client.get("/api/boards").json() if not b["registered"])
+    closed = client.post(f"/api/boards/{board['id']}/decisions", json={"action": "no_action"}).json()
+    assert closed["state"] == "closed"
+    job_for(client, **spot)
+    assert client.get(f"/api/boards/{board['id']}").json()["state"] == "not_registered"
+
+
+def test_a_public_report_cannot_soften_a_broken_rule(client):
+    client.post(f"/api/jobs/{job_for(client)}/visit", json={"technician": "Kumar", "points": taps(width=15)})
+    job_for(client)
+    assert client.get("/api/boards/TEY 0142").json()["state"] == "breaks_rule"
+
+
+def test_loose_parts_stay_urgent_after_a_visit(client):
+    def urgent():
+        return next(b["urgent"] for b in client.get("/api/boards").json() if b["id"] == "TEY 0142")
+    assert not urgent()
+    job = job_for(client, problems=["loose"])
+    assert client.get("/api/jobs").json()[0]["reasons"] == ["Parts hanging loose. Keep people away"]
+    assert urgent()
+    client.post(f"/api/jobs/{job}/visit", json={"technician": "Kumar", "points": taps(), "problems": ["loose"]})
+    assert urgent()
+    client.post(f"/api/jobs/{job_for(client)}/visit", json={"technician": "Kumar", "points": taps()})
+    assert not urgent()

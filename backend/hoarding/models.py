@@ -38,9 +38,10 @@ class Observation(BaseModel):
 
     zone: Zone = Zone.URBAN
     kind: Kind = Kind.HOARDING
-    width_m: Measured
-    height_m: Measured
-    clear_m: Measured
+    # None when the board has not been measured. Rules that need a size then say "not checked".
+    width_m: Measured | None = None
+    height_m: Measured | None = None
+    clear_m: Measured | None = None
     road_width_m: float | None = Field(default=None, gt=0)
     site: str | None = Field(default=None, description="where it stands, such as 'median'")
     # Yes or no facts. Missing or null means nobody checked.

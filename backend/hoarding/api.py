@@ -138,10 +138,10 @@ def create_app(data: Path | None = None) -> FastAPI:
             raise HTTPException(404, "No report has that code. Check it and try again")
         board = store.board(found["board_id"])
         steps = [s for s in store.log(board["id"]) if s["at"] >= found["at"]]
-        # Public view: what happened, without staff names or other people's reports.
+        # Public view: what happened, without staff names, officer notes or other people's reports.
         return {"code": found["code"], "at": found["at"], "board_id": board["id"], "street": board["street"],
                 "zone_name": board["zone_name"], "state": board["state"],
-                "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] != "Citizen"]}
+                "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] not in ("Citizen", inspect.OFFICER_NOTE)]}
 
     @app.get("/api/streets")
     def streets() -> list[dict]:
@@ -179,7 +179,9 @@ def create_app(data: Path | None = None) -> FastAPI:
     @app.get("/api/boards")
     def boards() -> list[dict]:
         counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
-        return [b | {"reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"])} for b in store.boards()]
+        return [b | {"reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
+                     "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"])}
+                for b in store.boards()]
 
     @app.get("/api/boards/{board_id}")
     def board(board_id: str) -> dict:
@@ -193,6 +195,8 @@ def create_app(data: Path | None = None) -> FastAPI:
     # One board with typed sizes. Handy for trying the rules and the wind tunnel.
     @app.post("/api/assess")
     def assess(o: Observation) -> Assessment:
+        if not (o.width_m and o.height_m and o.clear_m):
+            raise HTTPException(422, "Enter the width, height and gap below the board")
         k = o.certificate  # assumes the certified size is also the licensed size
         lost = fees.yearly_shortfall(o.width_m.value, o.height_m.value, k.width_m, k.height_m) if k else None
         return Assessment(findings=rules.check(o), safety=physics.assess(o),

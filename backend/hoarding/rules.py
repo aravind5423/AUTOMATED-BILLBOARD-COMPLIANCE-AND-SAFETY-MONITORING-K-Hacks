@@ -46,7 +46,12 @@ def _compare(name: str, m: Measured, limit: float) -> tuple[Status, str]:
     return status, f"{name} {m.value:.1f}{margin} m, limit {limit:g} m, {p:.0%} likely over"
 
 
+NOT_MEASURED = Status.UNKNOWN, "The board has not been measured"
+
+
 def _size_by_road(rule: dict, o: Observation) -> tuple[Status, str]:
+    if o.width_m is None or o.height_m is None:
+        return NOT_MEASURED
     if o.road_width_m is None:
         return Status.UNKNOWN, "Road width is needed to pick the size limit"
     for b in rule["bands"]:
@@ -61,6 +66,8 @@ def _size_by_road(rule: dict, o: Observation) -> tuple[Status, str]:
 
 
 def _max_top(rule: dict, o: Observation) -> tuple[Status, str]:
+    if o.clear_m is None or o.height_m is None:
+        return NOT_MEASURED
     # Independent errors add as the square root of the sum of squares.
     top = Measured(value=o.clear_m.value + o.height_m.value,
                    sigma=hypot(o.clear_m.sigma, o.height_m.sigma))
@@ -69,6 +76,8 @@ def _max_top(rule: dict, o: Observation) -> tuple[Status, str]:
 
 def _max_area(rule: dict, o: Observation) -> tuple[Status, str]:
     w, h = o.width_m, o.height_m
+    if w is None or h is None:
+        return NOT_MEASURED
     area = Measured(value=w.value * h.value, sigma=hypot(w.sigma * h.value, h.sigma * w.value))
     p = chance_over(area, rule["limit"])
     # Being bigger only ends the exemption. It does not prove there is no licence.
