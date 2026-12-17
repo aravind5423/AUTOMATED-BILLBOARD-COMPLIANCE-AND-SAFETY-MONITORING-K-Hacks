@@ -1,0 +1,73 @@
+/* Only what the technician app needs on top of /shared/app.css. */
+h1:focus{outline:0} /* focused by us when the screen changes, not something to act on */
+.top .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .count{color:var(--soft);font-size:15px;padding:0 12px;white-space:nowrap}
+.top .who{border:0;background:none;display:flex;align-items:center;gap:8px;min-height:48px;max-width:56%;padding:0 12px;border-radius:var(--round);font-weight:600;cursor:pointer}
+.top .who:hover{background:var(--shade)} .top .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lead{display:flex;flex-direction:column;gap:8px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.push{margin-left:auto}
+
+.empty .btn,.order .btn{color:var(--ink)}
+
+/* Job card */
+.job{display:flex!important;flex-direction:column;gap:14px;padding:18px 18px 14px}
+.job h2{font-size:20px;font-stretch:104%} .job .go{color:var(--soft);margin-right:-4px}
+.why{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.why li{display:flex;gap:10px;font-weight:500;line-height:1.35} .why svg{margin-top:1px}
+.job .foot{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:12px;border-top:1px solid var(--line);color:var(--soft);font-size:15px}
+.job .foot span{display:inline-flex;align-items:center;gap:6px} .job .started{color:var(--ink);font-weight:600}
+.order{display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;min-height:48px}
+.order .btn{margin-left:auto;margin-right:-12px}
+
+/* Job page */
+.shot{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;border:1px solid var(--line);background:var(--shade)}
+.pair{display:grid;grid-template-columns:1fr 1fr} .pair>div{display:flex;flex-direction:column;gap:2px} .pair>div+div{border-left:1px solid var(--line);padding-left:18px}
+.big{font-size:22px;font-weight:700;font-stretch:104%;line-height:1.25}
+dl{margin:0} dt{color:var(--soft)} dd{margin:0}
+.lines>div{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid var(--line)}
+.lines>div:first-child{border-top:0;padding-top:0} .lines>div:last-child{padding-bottom:0}
+.lines dd{flex:none;max-width:62%;font-weight:600;text-align:right}
+
+/* Photo */
+.frame{position:relative;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);padding:22px 20px}
+.frame .guide{width:100%;max-width:min(300px,30vh);margin:0 auto;height:auto}
+.frame::before,.frame::after{content:"";position:absolute;inset:12px auto auto 12px;width:22px;height:22px;border:solid var(--soft);border-width:3px 0 0 3px;border-radius:5px 0 0 0}
+.frame::after{inset:auto 12px 12px auto;border-width:0 3px 3px 0;border-radius:0 0 5px 0}
+.tips{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px} .tips li{display:flex;gap:12px} .tips svg{margin-top:2px;color:var(--soft)}
+.taken{border-radius:14px;overflow:hidden;background:#14110e} .taken img{width:100%;max-height:52vh;object-fit:contain}
+
+/* Corners: the photo runs to both edges so taps land more exactly */
+.ask{display:flex;align-items:center;gap:16px;min-height:76px} .ask h1{font-size:22px} .ask .guide{width:92px;height:auto}
+.edge{margin:0 -20px} .edge .tapper{border-radius:0} .edge .bone{border-radius:0}
+.twin{display:flex;gap:6px} .twin .btn{flex:1;padding:8px 4px}
+.guide .next{animation:breathe .7s ease-in-out infinite alternate}
+
+/* Distance and size */
+.sketch{width:100%;height:auto}
+.sizes{width:100%;border-collapse:collapse} .sizes th,.sizes td{padding:8px 0;text-align:right;vertical-align:top;border-top:1px solid var(--line)}
+.sizes td+td,.sizes th+th+th{padding-left:22px}
+.sizes thead th{border-top:0;padding-top:0;font-weight:500;color:var(--soft);font-size:15px}
+.sizes th:first-child{text-align:left;font-weight:500} .sizes td{font-weight:700;font-size:18px} .sizes small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
+
+/* Yes, No or Not checked */
+.question{border:0;margin:0;padding:18px 0;border-top:1px solid var(--line)} .question:first-child{border-top:0;padding-top:0}
+.question legend{padding:0;font-weight:600;line-height:1.35;float:left;width:100%;text-wrap:balance} .question .hint,.question .three{clear:both}
+.three{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:8px;padding-top:12px}
+.three label{display:grid;place-items:center;min-height:48px;padding:6px 8px;border:2px solid var(--line);border-radius:var(--round);background:var(--card);font-weight:600;cursor:pointer;touch-action:manipulation;text-align:center}
+.three label:hover{border-color:var(--soft)} .three label:has(:checked){background:var(--ink);border-color:var(--ink);color:#fff}
+.three label.unsure:has(:checked){background:var(--shade);border-color:var(--soft);color:var(--ink)}
+.three label:has(:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+.three input{position:absolute;opacity:0;width:1px;height:1px}
+.places{display:grid;grid-template-columns:1fr 1fr;gap:10px} .places .choice{padding:8px 12px;gap:10px;line-height:1.25}
+
+.call{display:inline-block;padding:12px 6px;margin:-12px -6px}
+
+/* Check your answers and done */
+.part{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-10px -10px 6px 0}
+.part .btn{flex:none;padding:8px 10px}
+.part h2{font-size:18px;font-stretch:104%}
+.words{white-space:pre-wrap;overflow-wrap:anywhere}
+.finish{flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px;padding-bottom:6vh}
+.finish .mark{width:76px;height:76px;display:grid;place-items:center;border-radius:50%;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+@media (max-width:374px){.places .choice{padding:8px 10px;font-size:16px}}
