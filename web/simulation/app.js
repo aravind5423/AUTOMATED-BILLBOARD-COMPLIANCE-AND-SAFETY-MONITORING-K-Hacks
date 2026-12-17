@@ -6,7 +6,8 @@ import { vehicleCheck } from './traffic.js';
 import { offlineReport, printStyle, report } from './report.js';
 import { failureWind, fallsTowards, load, plan, push, tipping, underneath } from './physics.js';
 
-const wanted = new URLSearchParams(location.search).get('board');
+const query = new URLSearchParams(location.search);
+const wanted = query.get('board');
 const side = $('#side'), say = (words) => { $('#say').textContent = words; };
 const MOST = 220; // km/h, the end of every wind scale
 const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
@@ -18,7 +19,7 @@ const LAYERS = [['wind', 'Wind streaks', true], ['speeds', 'Wind speed map', fal
 const plain = (name) => name.replace(/\s*\(.*\)/, '').replace(/\s*-\s*/g, ' ');
 
 let board, street, wind, scene, choices, sample, forecast;
-// What the person has chosen. fromSet means they picked the direction themselves.
+// Inputs to the current scenario. The register is never edited by this viewer.
 const s = { storm: null, peak: 60, from: 0, rain: 0, when: '', strength: 100, size: 'now', custom: null, supposed: 110 };
 let flow = null, effect = 1, outcome = null, run = null;
 let original;
@@ -83,8 +84,8 @@ const WORDS = {
 function verdict(o) {
   const [state, words] = WORDS[o.level], at = Math.min(100, s.peak / MOST * 100), end = Math.min(100, o.fails / MOST * 100);
   const first = `${s.peak} km/h puts ${Math.round(o.share * 100)}% of ${o.known ? 'the load its base was certified for' : 'the load we suppose its base can take'} on it.`;
-  const close = Math.abs(at - end) < 24;
   return html`<p class="big" style="--c:var(--${state})">${raw(stateIcon(state, 28))}<span>${o.known ? words : `${words}, if we suppose right`}</span></p>
+    <p class="soft small">${s.storm === 'forecast' ? 'Local forecast' : s.storm ? 'Practice storm' : 'Custom projection'} · ${s.when.replace('T', ' ')} IST</p>
     <p>${first} ${o.level === 'falls' ? `It gives way at about ${Math.round(o.fails)} km/h.` : ''}</p>
     <div class="gauge" role="img" aria-label="Storm peak ${s.peak} km/h. Expected to fall at ${Math.round(o.fails)} km/h." style="--watch:${end * 0.6}%;--risk:${end * 0.8}%;--fall:${end}%">
       <div class="track"></div><i style="left:${at}%"></i><span class="a" style="left:${Math.max(13, Math.min(87, at))}%">Peak ${s.peak}</span>
@@ -138,6 +139,19 @@ function manual(direction = false) {
   else changed();
 }
 
+// Weather links describe a projection only. Reject incomplete or invalid input as a unit.
+function loadProjection() {
+  const fields = ['gust', 'from', 'rain', 'at'];
+  if (!fields.some(key => query.has(key))) return;
+  const [speed, bearing, rain, at] = fields.map(key => query.get(key));
+  const valid = [speed, bearing, rain].every(v => /^\d+(\.\d+)?$/.test(v)) &&
+    Number(speed) <= MOST && Number.isInteger(Number(bearing)) && Number(bearing) < 360 &&
+    Number(rain) <= 1000 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) &&
+    Number.isFinite(Date.parse(at + 'Z')) && new Date(at + 'Z').toISOString().slice(0, 16) === at;
+  if (!valid) throw new Error('Incomplete projection. Supply a gust, direction, rainfall and valid Chennai time, or reopen the board from the dashboard.');
+  Object.assign(s, { storm: null, peak: Number(speed), from: Number(bearing), rain: Number(rain), when: at });
+}
+
 function drawSide(list) {
   const peak = peakHour();
   const storms = [
@@ -164,8 +178,9 @@ function drawSide(list) {
         </div>
         <p class="hint">Rain affects visibility in the scene. Set any loss of base strength separately.</p>
       </div>
-      <label class="slide" for="peak"><span>Strongest gust</span><span class="num" data-peak></span></label>
-      <input type="range" id="peak" min="0" max="${MOST}" step="0.1">
+      <div class="slide"><label for="gust">Strongest gust (km/h)</label>
+        <input type="number" id="gust" min="0" max="${MOST}" step="any" required></div>
+      <input type="range" aria-label="Strongest gust in km/h" id="peak" min="0" max="${MOST}" step="0.1">
       <div class="dial">${dial()}<div class="stack" style="--gap:4px"><p class="strong" data-from></p>
         <button class="btn plain" style="margin-left:-12px" data-worst>Use the worst side</button></div></div>
       <p class="soft small" style="margin-top:10px" data-street></p></section>
@@ -217,6 +232,11 @@ function drawSide(list) {
     manual(input.id === 'direction');
   };
   $('#peak').oninput = (e) => { s.peak = Number(e.target.value); manual(); };
+  $('#gust').onchange = (e) => {
+    if (!e.target.reportValidity()) { e.target.value = s.peak; return; }
+    s.peak = e.target.valueAsNumber;
+    manual();
+  };
   $('#strength')?.addEventListener('input', (e) => { s.strength = Number(e.target.value); changed(); });
   $('#supposed')?.addEventListener('input', (e) => { s.supposed = Number(e.target.value); changed(); });
   $('#supports').onchange = e => { s.frame = e.target.value; resized(false); };
@@ -314,7 +334,7 @@ function update() {
     : `${s.storm ? 'Practice storm' : 'Custom projection'}. Changing the time labels the scenario.${!forecast.hours.length ? ' Local forecast unavailable.' : ''}`;
   $('[data-source]').textContent = source;
   $('#peak').max = Math.max(MOST, s.peak);
-  $('[data-peak]').textContent = `${s.peak} km/h`;
+  $('#gust').value = s.peak;
   $('#peak').value = s.peak;
   for (const r of $$('[name=storm]')) r.checked = r.value === s.storm && (!local || peakHour().at.startsWith(s.when));
   $('[data-from]').textContent = `From the ${compass(s.from)}`;
@@ -407,7 +427,9 @@ function tick(dt) {
   scene.setTilt(now.angle); scene.setWind(now.wind); scene.setDanger(now.load);
   const box = $('#player');
   $('[data-now]', box).innerHTML = `${Math.round(now.wind)} <small>km/h</small>`;
-  $('[data-load]', box).innerHTML = `${Math.round(now.load * 100)}% <small>of its limit</small>`;
+  $('[data-load]', box).innerHTML = down ? `${Math.round(run.impact.energy)} <small>kJ at contact</small>`
+    : broke ? `${Math.round(now.angle * 180 / Math.PI)}° <small>tilt</small>`
+    : `${Math.round(now.load * 100)}% <small>of its limit</small>`;
   const where = run.impact?.type === 'vehicle' ? `Contact with a simulated ${run.impact.kind}`
     : run.impact?.type === 'building' ? 'Contact with a building' : outcome.under.roads.length ? 'Ground contact across a mapped route' : 'Ground contact beside the road';
   const words = down ? where : broke ? `The base gives way at ${Math.round(run.at(run.brokeAt).wind)} km/h` : run.t >= run.seconds ? 'The board stands through the peak' : now.load >= 0.64 ? 'Close to its limit' : 'The wind is rising';
@@ -510,6 +532,7 @@ async function begin() {
   window.sim = { scene, s, get run() { return run; }, get outcome() { return outcome; } }; // for tests
   s.when = inChennai(new Date());
   preset(wind.mode === 'practice' ? wind.storm : peakHour() ? 'forecast' : 'vardah');
+  try { loadProjection(); } catch (error) { sorry(error.message, false); return; }
   scene.setSize(sizeNow(), licensed, s.frame);
   drawSide(list);
   drawTools();

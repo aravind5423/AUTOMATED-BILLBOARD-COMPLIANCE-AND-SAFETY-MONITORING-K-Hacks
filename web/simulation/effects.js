@@ -50,7 +50,7 @@ export function effects(scene) {
     pulse.scale.setScalar(0.5 + age * 6 * scale);
     pulse.material.opacity = Math.max(0, 1 - age / 0.85);
     cloud.material.color.set(wet ? '#d0e8f2' : '#d3b998');
-    cloud.material.opacity = 0.36 * (1 - age / 2.3) ** 2;
+    cloud.material.opacity = (hit.type === 'ground' ? 0.36 : 0.1) * (1 - age / 2.3) ** 2;
     for (const mesh of [cloud, bits]) {
       const dust = mesh === cloud;
       for (let i = 0; i < mesh.count; i++) {
@@ -63,7 +63,7 @@ export function effects(scene) {
           -hit.y - x * side + Math.sin(a) * travel);
         piece.rotation.set(a + 4 * age, a, 8 * age);
         const r = (0.55 + unit(k + 4)) * scale;
-        if (dust) piece.scale.setScalar(r * (0.25 + Math.sqrt(age)));
+        if (dust) piece.scale.setScalar(r * (0.25 + Math.sqrt(age)) * (hit.type === 'vehicle' ? 0.6 : 1));
         else piece.scale.set(0.19, 0.085, 0.14).multiplyScalar(r * Math.min(1, (2.3 - age) * 2));
         piece.updateMatrix();
         mesh.setMatrixAt(i, piece.matrix);

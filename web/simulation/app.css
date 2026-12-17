@@ -3,6 +3,7 @@ body{font-size:16px}
 .setup{margin-top:14px;--gap:10px}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .setup :is(input,select,.field){min-width:0;width:100%;font-size:16px}
+#gust{width:104px;padding:6px 8px;min-height:40px;text-align:right}
 #report{padding:0;width:min(850px,96vw);max-height:92dvh;border:0;border-radius:var(--round);background:var(--page);color:var(--ink);box-shadow:var(--shadow)}
 #report::backdrop{background:#28190780}
 #report nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;top:0;background:var(--page);padding:12px;border-bottom:1px solid var(--line)}
