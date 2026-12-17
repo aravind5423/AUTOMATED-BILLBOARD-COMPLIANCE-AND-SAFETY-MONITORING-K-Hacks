@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS removal_checks (
   at TEXT NOT NULL, confirmed_at TEXT, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS removal_history ON removal_checks(board_id, confirmed_at);
+CREATE TABLE IF NOT EXISTS tree_reviews (
+  board_id TEXT PRIMARY KEY, visit_id INTEGER NOT NULL, status TEXT NOT NULL, job_id INTEGER,
+  opened_at TEXT NOT NULL, resolved_at TEXT
+);
 """
 JSON_COLUMNS = {"certificate", "request", "result", "reasons", "data"}
 # Letters and digits that are hard to mix up when read aloud.
@@ -211,13 +215,32 @@ class Store:
         with self.transaction():
             self._db.execute("UPDATE jobs SET done_at = ? WHERE id = ?", (now(), job_id))
 
-    def add_visit(self, board_id: str, job_id: int | None, technician: str, data: dict, at: str | None = None) -> None:
-        self._insert("visits", board_id=board_id, job_id=job_id, technician=technician, data=data, at=at or now())
+    def add_visit(self, board_id: str, job_id: int | None, technician: str, data: dict, at: str | None = None) -> int:
+        return self._insert("visits", board_id=board_id, job_id=job_id, technician=technician, data=data, at=at or now())
 
     def visits(self, board_id: str) -> list[dict]:
         return self._rows("SELECT * FROM visits WHERE board_id = ? ORDER BY at DESC, id DESC", board_id)
 
-    # Log
+    # Tree reviews stay separate from licence, damage and wind findings.
+    def tree_reviews(self) -> dict[str, dict]:
+        return {r["board_id"]: r for r in self._rows("SELECT * FROM tree_reviews WHERE resolved_at IS NULL")}
+
+    def tree_review(self, board_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM tree_reviews WHERE board_id = ? AND resolved_at IS NULL",
+                                    board_id)), None)
+
+    def open_tree_review(self, board_id: str, visit_id: int, status: str, job_id: int) -> None:
+        with self.transaction():
+            self._db.execute("INSERT INTO tree_reviews (board_id, visit_id, status, job_id, opened_at) "
+                             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(board_id) DO UPDATE SET "
+                             "visit_id=excluded.visit_id, status=excluded.status, job_id=excluded.job_id, "
+                             "opened_at=excluded.opened_at, resolved_at=NULL",
+                             (board_id, visit_id, status, job_id, now()))
+
+    def resolve_tree_review(self, board_id: str) -> None:
+        with self.transaction():
+            self._db.execute("UPDATE tree_reviews SET resolved_at=? WHERE board_id=?", (now(), board_id))
+
     # Wind alerts
     def open_alert(self, board_id: str) -> dict | None:
         return next(iter(self._rows("SELECT * FROM alerts WHERE board_id = ? AND ended_at IS NULL", board_id)), None)

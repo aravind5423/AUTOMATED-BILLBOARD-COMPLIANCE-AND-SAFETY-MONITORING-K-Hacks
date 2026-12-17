@@ -26,7 +26,7 @@ def draft(store: Store, photos: Photos, board_id: str) -> bytes:
     if not inspect.notice_info(board)["can_draft_notice"]:
         raise DraftUnavailable("A draft needs a flagged licensed hoarding with no open notice")
 
-    visit = next(iter(store.visits(board_id)), None)
+    visit = next((v for v in store.visits(board_id) if not v["data"].get("tree_only")), None)
     report = next((r for r in store.reports(board_id) if r["result"]["state"] == "breaks_rule"), None)
     if visit and (not report or visit["at"] >= report["at"]):
         data, at, source = visit["data"], visit["at"], "Technician visit"

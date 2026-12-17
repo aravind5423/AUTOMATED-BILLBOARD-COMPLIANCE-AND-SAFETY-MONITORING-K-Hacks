@@ -4,6 +4,7 @@ Everything that changes a board goes through here, so its log is always complete
 """
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -91,12 +92,15 @@ class VisitRequest(BaseModel):
     site: str | None = None
     road_width_m: float | None = Field(default=None, gt=0, le=200)
     notes: str = Field(default="", max_length=2000)
+    green_permit: Literal["yes", "no", "unknown"] = "unknown"
+    storm_damage: bool = False
 
 
 class Decision(str, Enum):
     SEND_TECHNICIAN = "send_technician"
     NOTICE_SENT = "notice_sent"
     NOTICE_RECEIVED = "notice_received"
+    RESOLVE_TREES = "resolve_trees"
     REMOVED = "removed"
     NO_ACTION = "no_action"
 
@@ -290,6 +294,42 @@ def report(store: Store, check_id: str, note: str, contact: str) -> str:
     return code
 
 
+TREE_JOB = "Check the trees and Green Committee permit"
+
+
+def _greenery(photos: Photos, reference: dict | None, r: VisitRequest) -> dict:
+    if not reference or not r.photo_id:
+        return {"status": "unknown", "reason": "No approved reference photo" if not reference else "No visit photo"}
+    try:
+        before = compare.read_photo(photos.path(reference["photo_id"]))
+        after = compare.read_photo(photos.path(r.photo_id))
+        if before.shape == after.shape and (before == after).all():
+            raise compare.Unclear("The reference photo was reused. Take a new photo")
+        return compare.greenery(compare.align(before, after, reference["corners"]))
+    except compare.Unclear as e:
+        return {"status": "unknown", "reason": str(e)}
+
+
+def _tree_review(store: Store, board_id: str, visit_id: int, data: dict) -> None:
+    if data["greenery"]["status"] != "loss" and Problem.TREE_CUT not in data["problems"]:
+        return
+    if data["green_permit"] == "yes" or data["storm_damage"]:
+        store.add_log(board_id, "System", "Tree change recorded with a reported permit or storm")
+        return
+    status = "flagged" if data["green_permit"] == "no" else "check_permit"
+    previous = store.tree_review(board_id)
+    # A follow up is evidence for the same review. Never create a chain of repeat jobs.
+    if previous:
+        if previous["status"] == "flagged" or status == previous["status"]:
+            return
+        job_id = previous["job_id"]
+    else:
+        job_id = store.add_job(board_id, [TREE_JOB])["id"]
+    store.open_tree_review(board_id, visit_id, status, job_id)
+    store.add_log(board_id, "System", "Tree change needs review" if status == "flagged"
+                  else "Check the Green Committee permit before judging the tree change")
+
+
 def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
     """Record a technician's visit and work out the board's new state from it."""
     job = next((j for j in store.open_jobs() if j["id"] == job_id), None)
@@ -299,7 +339,9 @@ def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
     kind = Kind(board["kind"])
     m = measure(r.points) if r.points else None
     laws = findings_for(m, board, kind, r.facts, r.site, r.road_width_m)
-    size, health = size_row(m, board, laws), health_row(r.problems, m)
+    # A tree observation is not evidence that the structure needs repair.
+    size = size_row(m, board, laws)
+    health = health_row([p for p in r.problems if p != Problem.TREE_CUT], m)
     broken = [f for f in laws if f.status is Status.VIOLATION]
 
     if not board["registered"]:
@@ -317,23 +359,36 @@ def visit(store: Store, photos: Photos, job_id: int, r: VisitRequest) -> dict:
     else:
         state, why = State.OK, "Checked on site, no problem found"
 
+    # A follow up about trees alone cannot clear an existing structural warning.
+    tree_only = job["reasons"] == [TREE_JOB] and m is None and not broken and health.state is State.OK
+    if tree_only:
+        state, why = board["state"], board["state_why"]
     if r.photo_id:
+        if photos.path(r.photo_id) is None:
+            raise ValueError("This photo is missing. Choose it again or continue without a photo")
         photos.blur_people(r.photo_id, _outline(r.points))
     data = r.model_dump(mode="json") | {
+        "greenery": _greenery(photos, store.reference(board["id"]), r), "tree_only": tree_only,
         "measured": m.model_dump() if m else None, "size": size.model_dump(mode="json"),
         "health": health.model_dump(mode="json"), "findings": [f.model_dump(mode="json") for f in laws]}
-    store.add_visit(board["id"], job_id, r.technician, data)
-    store.finish_job(job_id)
-    changes = {"state": state.value, "state_why": why}
+    changes = {} if tree_only else {"state": state.value, "state_why": why}
     if r.photo_id:
         changes["photo"] = r.photo_id
     if r.road_width_m:
         changes["road_width_m"] = r.road_width_m
     if r.site:
         changes["site"] = r.site
-    store.update_board(board["id"], **changes)
-    store.add_log(board["id"], f"Technician {r.technician}", why + (f". Measured {_size(m)}" if m else ""))
-    return store.board(board["id"])
+    with store.transaction():
+        if (store.open_job(board["id"]) or {}).get("id") != job_id:
+            raise KeyError(job_id)
+        visit_id = store.add_visit(board["id"], job_id, r.technician, data)
+        store.finish_job(job_id)
+        if changes:
+            store.update_board(board["id"], **changes)
+        text = "Tree follow up recorded" if tree_only else why + (f". Measured {_size(m)}" if m else "")
+        store.add_log(board["id"], f"Technician {r.technician}", text)
+        _tree_review(store, board["id"], visit_id, data)
+        return store.board(board["id"]) | {"greenery": data["greenery"], "tree_review": store.tree_review(board["id"])}
 
 
 def notice_info(board: dict) -> dict:
@@ -409,6 +464,15 @@ def _apply_decision(store: Store, board: dict, action: Decision, note: str, rece
     if action is Decision.SEND_TECHNICIAN:
         store.add_job(board_id, [note or "An officer asked for a visit"])
         store.add_log(board_id, "Officer", "Sent a technician")
+    elif action is Decision.RESOLVE_TREES:
+        review = store.tree_review(board_id)
+        if not review or not note.strip():
+            raise ValueError("An open tree review and a note explaining the decision are required")
+        job = store.open_job(board_id)
+        if job and job["id"] == review["job_id"] and job["reasons"] == [TREE_JOB]:
+            store.finish_job(job["id"])
+        store.resolve_tree_review(board_id)
+        store.add_log(board_id, "Officer", "Tree review completed")
     elif action is Decision.NOTICE_SENT:
         if board["notice_at"]:
             raise ValueError("A notice is already open for this board")
@@ -447,7 +511,7 @@ def open_problems(store: Store, board: dict) -> set[Problem]:
     """Damage nobody has cleared yet, from the last visit and any report after it."""
     if board["state"] not in (State.BREAKS_RULE, State.NOT_REGISTERED, State.NEEDS_TECHNICIAN):
         return set()
-    last = next(iter(store.visits(board["id"])), None)
+    last = next((v for v in store.visits(board["id"]) if not v["data"].get("tree_only")), None)
     found = set(last["data"]["problems"]) if last else set()
     for r in store.reports(board["id"]):
         if last is None or r["at"] > last["at"]:
@@ -493,12 +557,14 @@ def details(store: Store, board_id: str) -> dict:
     too_big = bool(cert and size) and against_licence(Measurement(**size), cert) is Status.VIOLATION
     fails = failure_wind_of(store, board)
     visits = store.visits(board_id)
+    inspection = next((v for v in visits if not v["data"].get("tree_only")), None)
     return board | notice_info(board) | {
         "reference": store.reference(board_id), "removals": store.removals(board_id),
+        "tree_review": store.tree_review(board_id),
         "urgent": is_urgent(store, board), "measured": size, "failure_wind_kmh": round(fails) if fails else None,
         "fall_depth_m": round(gap + h, 1) if w else None,
         "fee_lost_rs": fees.yearly_shortfall(w, h, cert["width_m"], cert["height_m"]) if too_big else None,
-        "findings": visits[0]["data"]["findings"] if visits else
+        "findings": inspection["data"]["findings"] if inspection else
                     next((r["result"]["findings"] for r in store.reports(board_id)), []),
         "job": store.open_job(board_id), "visits": visits, "log": store.log(board_id),
         "reports": [{"code": r["code"], "at": r["at"], "note": r["note"], "headline": r["result"]["headline"],

@@ -184,7 +184,7 @@ def create_app(data: Path | None = None) -> FastAPI:
         keep = ("registered", "kind", "lat", "lon", "street", "zone_name", "ward", "road_width_m", "site",
                 "licensee", "licence_no", "licence_until", "certificate", "state", "photo", "sample")
         return job | {"board": {"id": b["id"]} | {k: b[k] for k in keep},
-                      "measured": inspect.latest_measurement(store, b["id"])}
+                      "measured": inspect.latest_measurement(store, b["id"]), "reference": store.reference(b["id"])}
 
     @app.get("/api/jobs")
     def jobs() -> list[dict]:
@@ -208,7 +208,9 @@ def create_app(data: Path | None = None) -> FastAPI:
     @app.get("/api/boards")
     def boards() -> list[dict]:
         counts, open_jobs = store.report_counts(), {j["board_id"]: j for j in store.open_jobs()}
+        reviews = store.tree_reviews()
         return [b | inspect.notice_info(b) | {
+            "tree_review": reviews.get(b["id"]),
             "reports": counts.get(b["id"], 0), "job": open_jobs.get(b["id"]),
             "urgent": inspect.is_urgent(store, b), "last": inspect.latest_news(store, b["id"]),
         } for b in store.boards()]

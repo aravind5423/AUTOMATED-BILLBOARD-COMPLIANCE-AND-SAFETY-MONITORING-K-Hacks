@@ -233,6 +233,9 @@ reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
 * Satellite images are a hint only. [One study found the loss of single large trees with 73 to
   78% balanced accuracy](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
 * Ask about a Green Committee permit before flagging. Storms and legal pruning also remove leaves.
+  A reported permit or storm records the observation without a new flag. An unknown permit
+  opens a permit check. A reported absence of a permit opens a tree review. The first concern
+  creates one follow up job. Staff record a reason when they resolve the review.
 * [Penalties](https://www.deccanchronicle.com/southern-states/tamil-nadu/gcc-slaps-rs-1-lakh-fine-on-individual-for-felling-tree-1932538):
   Rs 1 lakh for illegal felling, Rs 15,000 for unauthorised pruning or nailing ads to trees.
 
@@ -456,3 +459,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | The API requires a matched site photo and officer confirmation before recording removal |
 | 17 Dec 2026 | Tested removal in Chrome with drawn streets. A different street failed and the matching view closed the case |
 | 17 Dec 2026 | Added a local greenery comparison that ignores the advert and highlights a missing patch |
+| 17 Dec 2026 | Technician visits now check for greenery changes and keep tree reviews separate from board decisions |

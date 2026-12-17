@@ -73,3 +73,61 @@ def test_closed_notice_invalidates_pending_check(client):
     decision(client, "no_action")
     decision(client, "notice_sent")
     assert decision(client, "removed", confirmed=True, proof_id=proof["proof_id"]).status_code == 422
+
+
+def visit(client, **fields):
+    job = client.get(BOARD).json()["job"] or decision(client, "send_technician").json()["job"]
+    response = client.post(f"/api/jobs/{job['id']}/visit", json={"technician": "Priya", **fields})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_tree_loss_creates_one_review_without_erasing_a_violation(client):
+    approve(client)
+    photo = upload(client, tree=False, shift=True)
+    result = visit(client, photo_id=photo, facts={"covers_traffic_sign": True}, green_permit="no")
+    assert result["state"] == "breaks_rule" and "traffic sign" in result["state_why"]
+    assert result["greenery"]["status"] == "loss"
+    assert result["tree_review"]["status"] == "flagged"
+    job = client.get("/api/jobs").json()[0]
+    assert job["reference"]["photo_id"] != photo
+    assert "trees" in job["reasons"][0]
+    assert decision(client, "resolve_trees").status_code == 422
+    follow_up = visit(client, photo_id=photo, green_permit="no")
+    assert follow_up["state"] == "breaks_rule" and "traffic sign" in follow_up["state_why"]
+    assert client.get(BOARD).json()["findings"][0]["clause"] == "Rule 326(26)"
+    assert follow_up["tree_review"] == result["tree_review"]
+    assert not client.get("/api/jobs").json()
+    done = decision(client, "resolve_trees", note="Checked the permit").json()
+    assert not done["tree_review"] and done["visits"][1]["data"]["greenery"]["status"] == "loss"
+
+
+@pytest.mark.parametrize("permit,storm,status", [("yes", False, None), ("no", True, None),
+                                                ("unknown", False, "check_permit")])
+def test_permit_and_storm_context(client, permit, storm, status):
+    approve(client)
+    result = visit(client, photo_id=upload(client, tree=False), green_permit=permit, storm_damage=storm)
+    assert result["greenery"]["status"] == "loss"
+    assert (result["tree_review"] or {}).get("status") == status
+    assert len(client.get("/api/jobs").json()) == int(bool(status))
+
+
+def test_inconclusive_comparisons_and_field_observation(client):
+    assert visit(client, photo_id=upload(client))["greenery"]["status"] == "unknown"
+    original = approve(client)
+    for photo in (None, original, upload(client, seed=56, tree=False)):
+        result = visit(client, photo_id=photo, green_permit="no")
+        assert result["greenery"]["status"] == "unknown" and not result["tree_review"]
+    result = visit(client, problems=["tree_cut"], green_permit="no")
+    assert result["tree_review"]["status"] == "flagged" and result["state"] != "breaks_rule"
+    decision(client, "send_technician", note="Also inspect the frame")
+    closed = decision(client, "resolve_trees", note="Pruning verified").json()
+    assert closed["job"] and not closed["tree_review"]
+
+
+def test_unknown_permit_is_checked_before_flagging(client):
+    first = visit(client, problems=["tree_cut"])
+    assert first["tree_review"]["status"] == "check_permit"
+    second = visit(client, problems=["tree_cut"], green_permit="no")
+    assert second["tree_review"]["status"] == "flagged"
+    assert not client.get("/api/jobs").json()
