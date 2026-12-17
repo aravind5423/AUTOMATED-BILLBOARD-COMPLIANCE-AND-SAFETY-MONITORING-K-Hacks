@@ -24,3 +24,15 @@
 `tiles/` holds the background map for zoom 9 to 11 from [OpenFreeMap](https://openfreemap.org), using
 the [OpenMapTiles](https://www.openmaptiles.org/) layout and OpenStreetMap data (ODbL). Layers we do
 not draw were removed.
+
+`zone_climate.json` holds the strongest wind and heaviest rain of each zone.
+
+* From the [Open Meteo historical weather API](https://open-meteo.com/en/docs/historical-weather-api),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), read on 17 December 2026. Zones use the
+  9 km ECMWF IFS data for 2017 to 2025. The city figures use ERA5 for 1995 to 2025.
+* Changes: reduced to yearly peaks and records. `from` is the main wind direction of that whole day, not
+  of the single strongest gust. `square` names the weather square, which neighbouring zones can share.
+* Each zone is read at its centre. Alandur's centre is army land, so a place beside it is used.
+
+The two sample requests have their own files in `streets/`. Buildings there take their satellite height
+from the neighbouring sample board's file where both show the same building.

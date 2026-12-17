@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from .flat import inside
+
 DATA = Path(__file__).parent / "data" / "chennai_wards.json"
 METRES_PER_DEGREE = 111_320
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -29,15 +31,6 @@ def _wards() -> list[dict]:
     return wards
 
 
-def _inside(lon: float, lat: float, ring: list) -> bool:
-    """Count how many edges a line going east crosses. An odd count means inside."""
-    inside = False
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
-        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
-            inside = not inside
-    return inside
-
-
 def locate(lat: float, lon: float) -> Place | None:
     """The ward and zone at a point, or None outside the corporation's area."""
     for w in _wards():
@@ -45,7 +38,7 @@ def locate(lat: float, lon: float) -> Place | None:
         if not (x1 <= lon <= x2 and y1 <= lat <= y2):
             continue  # quick reject before the slower test
         for outer, *holes in w["polygons"]:
-            if _inside(lon, lat, outer) and not any(_inside(lon, lat, h) for h in holes):
+            if inside(lon, lat, outer) and not any(inside(lon, lat, h) for h in holes):
                 return Place(zone=w["zone"], zone_name=w["name"], zone_code=w["code"], ward=w["ward"])
     return None
 

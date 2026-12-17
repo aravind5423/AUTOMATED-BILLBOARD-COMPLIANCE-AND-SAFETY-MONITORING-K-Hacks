@@ -58,7 +58,7 @@ def _number(text: str | None) -> float | None:
     return float(found[1]) if found else None
 
 
-def _nearest(a, b) -> tuple[float, float]:
+def nearest_point(a, b) -> tuple[float, float]:
     """The point on the line a to b that is closest to the board."""
     ex, ey = b[0] - a[0], b[1] - a[1]
     length = ex * ex + ey * ey
@@ -67,12 +67,12 @@ def _nearest(a, b) -> tuple[float, float]:
 
 
 def _distance(line: list) -> float:
-    return min((hypot(*_nearest(a, b)) for a, b in zip(line, line[1:])), default=hypot(*line[0]) if line else 1e9)
+    return min((hypot(*nearest_point(a, b)) for a, b in zip(line, line[1:])), default=hypot(*line[0]) if line else 1e9)
 
 
 def _clip(line: list) -> list:
     """Drop the far ends of a long road."""
-    near = [i for i, (a, b) in enumerate(zip(line, line[1:])) if hypot(*_nearest(a, b)) < REACH_M]
+    near = [i for i, (a, b) in enumerate(zip(line, line[1:])) if hypot(*nearest_point(a, b)) < REACH_M]
     return line[near[0]:near[-1] + 2] if near else []
 
 
@@ -154,7 +154,7 @@ def facing(roads: list[dict]) -> int:
         if road["kind"] not in MAIN_ROADS or road.get("tunnel") or road.get("bridge"):
             continue
         for a, b in zip(road["p"], road["p"][1:]):
-            spot, length = _nearest(a, b), hypot(b[0] - a[0], b[1] - a[1])
+            spot, length = nearest_point(a, b), hypot(b[0] - a[0], b[1] - a[1])
             if length and hypot(*spot) < best[0]:
                 best = hypot(*spot), ((b[0] - a[0]) / length, (b[1] - a[1]) / length), spot
     _, along, spot = best

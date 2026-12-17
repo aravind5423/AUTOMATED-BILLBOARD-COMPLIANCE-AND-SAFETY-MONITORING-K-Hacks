@@ -1,0 +1,301 @@
+{
+ "source": "The weather record is from Open Meteo: 2017 to 2025 in squares about 9 km wide, so neighbouring zones can share one.",
+ "city": {
+  "years": "1995 to 2025",
+  "yearly_peak": 66.8,
+  "strongest": [
+   {
+    "gust": 114.8,
+    "on": "2016-12-12"
+   },
+   {
+    "gust": 87.8,
+    "on": "2012-10-31"
+   },
+   {
+    "gust": 87.1,
+    "on": "2010-11-07"
+   },
+   {
+    "gust": 87.1,
+    "on": "2020-11-26"
+   },
+   {
+    "gust": 83.5,
+    "on": "2008-11-26"
+   }
+  ]
+ },
+ "zones": {
+  "1": {
+   "code": "THI",
+   "name": "Thiruvottiyur",
+   "lat": 13.1781,
+   "lon": 80.3015,
+   "square": "north",
+   "yearly_peak": 76.3,
+   "strongest": {
+    "gust": 90.7,
+    "on": "2023-12-04",
+    "from": 298
+   },
+   "rain_hour": {
+    "mm": 30.5,
+    "on": "2023-12-04"
+   },
+   "rain_yearly": 20.7
+  },
+  "2": {
+   "code": "MNL",
+   "name": "Manali",
+   "lat": 13.1896,
+   "lon": 80.266,
+   "square": "north",
+   "yearly_peak": 76.3,
+   "strongest": {
+    "gust": 90.7,
+    "on": "2023-12-04",
+    "from": 298
+   },
+   "rain_hour": {
+    "mm": 30.5,
+    "on": "2023-12-04"
+   },
+   "rain_yearly": 20.7
+  },
+  "3": {
+   "code": "MAD",
+   "name": "Madhavaram",
+   "lat": 13.1502,
+   "lon": 80.2203,
+   "square": "north",
+   "yearly_peak": 76.3,
+   "strongest": {
+    "gust": 90.7,
+    "on": "2023-12-04",
+    "from": 298
+   },
+   "rain_hour": {
+    "mm": 30.5,
+    "on": "2023-12-04"
+   },
+   "rain_yearly": 20.7
+  },
+  "4": {
+   "code": "TON",
+   "name": "Tondiarpet",
+   "lat": 13.1293,
+   "lon": 80.2681,
+   "square": "central north",
+   "yearly_peak": 78.7,
+   "strongest": {
+    "gust": 96.1,
+    "on": "2020-11-26",
+    "from": 152
+   },
+   "rain_hour": {
+    "mm": 34,
+    "on": "2025-12-02"
+   },
+   "rain_yearly": 21.7
+  },
+  "5": {
+   "code": "ROY",
+   "name": "Royapuram",
+   "lat": 13.089,
+   "lon": 80.2795,
+   "square": "central north",
+   "yearly_peak": 78.7,
+   "strongest": {
+    "gust": 96.1,
+    "on": "2020-11-26",
+    "from": 152
+   },
+   "rain_hour": {
+    "mm": 34,
+    "on": "2025-12-02"
+   },
+   "rain_yearly": 21.7
+  },
+  "6": {
+   "code": "TVK",
+   "name": "Thiru Vi Ka Nagar",
+   "lat": 13.1099,
+   "lon": 80.2383,
+   "square": "central north",
+   "yearly_peak": 78.7,
+   "strongest": {
+    "gust": 96.1,
+    "on": "2020-11-26",
+    "from": 152
+   },
+   "rain_hour": {
+    "mm": 34,
+    "on": "2025-12-02"
+   },
+   "rain_yearly": 21.7
+  },
+  "7": {
+   "code": "AMB",
+   "name": "Ambattur",
+   "lat": 13.1084,
+   "lon": 80.1714,
+   "square": "west",
+   "yearly_peak": 72.4,
+   "strongest": {
+    "gust": 86.8,
+    "on": "2020-11-26",
+    "from": 145
+   },
+   "rain_hour": {
+    "mm": 28.5,
+    "on": "2022-10-08"
+   },
+   "rain_yearly": 18.4
+  },
+  "8": {
+   "code": "ANN",
+   "name": "Anna Nagar",
+   "lat": 13.0877,
+   "lon": 80.2216,
+   "square": "central north",
+   "yearly_peak": 78.7,
+   "strongest": {
+    "gust": 96.1,
+    "on": "2020-11-26",
+    "from": 152
+   },
+   "rain_hour": {
+    "mm": 34,
+    "on": "2025-12-02"
+   },
+   "rain_yearly": 21.7
+  },
+  "9": {
+   "code": "TEY",
+   "name": "Teynampet",
+   "lat": 13.048,
+   "lon": 80.2555,
+   "square": "central east",
+   "yearly_peak": 78.5,
+   "strongest": {
+    "gust": 98.3,
+    "on": "2020-11-26",
+    "from": 156
+   },
+   "rain_hour": {
+    "mm": 36.7,
+    "on": "2021-11-11"
+   },
+   "rain_yearly": 22.7
+  },
+  "10": {
+   "code": "KOD",
+   "name": "Kodambakkam",
+   "lat": 13.045,
+   "lon": 80.2101,
+   "square": "central west",
+   "yearly_peak": 70.7,
+   "strongest": {
+    "gust": 88.2,
+    "on": "2020-11-26",
+    "from": 151
+   },
+   "rain_hour": {
+    "mm": 30.9,
+    "on": "2024-05-31"
+   },
+   "rain_yearly": 20.1
+  },
+  "11": {
+   "code": "VAL",
+   "name": "Valasaravakkam",
+   "lat": 13.0486,
+   "lon": 80.1717,
+   "square": "central west",
+   "yearly_peak": 70.7,
+   "strongest": {
+    "gust": 88.2,
+    "on": "2020-11-26",
+    "from": 151
+   },
+   "rain_hour": {
+    "mm": 30.9,
+    "on": "2024-05-31"
+   },
+   "rain_yearly": 20.1
+  },
+  "12": {
+   "code": "ALA",
+   "name": "Alandur",
+   "lat": 13.0008,
+   "lon": 80.1737,
+   "square": "south west",
+   "yearly_peak": 72,
+   "strongest": {
+    "gust": 92.5,
+    "on": "2020-11-26",
+    "from": 155
+   },
+   "rain_hour": {
+    "mm": 46.2,
+    "on": "2024-05-31"
+   },
+   "rain_yearly": 21.3
+  },
+  "13": {
+   "code": "ADY",
+   "name": "Adyar",
+   "lat": 13.0009,
+   "lon": 80.238,
+   "square": "central east",
+   "yearly_peak": 78.5,
+   "strongest": {
+    "gust": 98.3,
+    "on": "2020-11-26",
+    "from": 156
+   },
+   "rain_hour": {
+    "mm": 36.7,
+    "on": "2021-11-11"
+   },
+   "rain_yearly": 22.7
+  },
+  "14": {
+   "code": "PER",
+   "name": "Perungudi",
+   "lat": 12.9506,
+   "lon": 80.2203,
+   "square": "south west",
+   "yearly_peak": 72,
+   "strongest": {
+    "gust": 92.5,
+    "on": "2020-11-26",
+    "from": 155
+   },
+   "rain_hour": {
+    "mm": 46.2,
+    "on": "2024-05-31"
+   },
+   "rain_yearly": 21.3
+  },
+  "15": {
+   "code": "SHO",
+   "name": "Sholinganallur",
+   "lat": 12.9018,
+   "lon": 80.2363,
+   "square": "south",
+   "yearly_peak": 73.4,
+   "strongest": {
+    "gust": 94.7,
+    "on": "2020-11-26",
+    "from": 158
+   },
+   "rain_hour": {
+    "mm": 38.6,
+    "on": "2024-11-30"
+   },
+   "rain_yearly": 20
+  }
+ }
+}
