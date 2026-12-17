@@ -73,6 +73,17 @@ The report estimates motion up to the first modeled contact. Traffic is syntheti
 The estimates support inspection planning and cannot certify safety or establish actual loss.
 See [the model and limitations](docs/PLAN.md#the-street-simulation).
 
+## Temporary demo controls
+
+In the isolated rehearsal below, use **Delete** on any corporation list row or open a
+map pin and choose **Delete**. Confirm to hide the board across the running demo, including
+its open jobs and simulation entry. Refresh other tabs to see the change. Use **All boards**
+to restore an individual board, or restart the server to restore all of them. Records,
+photos, reports and inspection history stay saved. This action does not certify removal.
+
+The normal server has these controls disabled. To reuse an isolated demo register, set
+`HOARDING_DATA` to its folder and `HOARDING_DEMO=1` before starting a single local server.
+
 ## Rehearse the photo checks
 
 From `backend`, run `python -m tests.evidence_demo` instead of the usual server command.

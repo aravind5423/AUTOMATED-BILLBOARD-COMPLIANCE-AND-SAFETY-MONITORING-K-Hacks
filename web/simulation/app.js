@@ -501,7 +501,8 @@ async function begin() {
   let list;
   try {
     list = await api('/boards');
-    const id = wanted ?? 'TEY 0142';
+    if (!list.length) { sorry('No boards are available. Open All boards to restore a deleted demo board.', false); return; }
+    const id = wanted ?? (list.some(b => b.id === 'TEY 0142') ? 'TEY 0142' : list[0].id);
     [board, wind, forecast] = await Promise.all([api(`/boards/${encodeURIComponent(id)}`), api('/wind'),
       api(`/boards/${encodeURIComponent(id)}/forecast`).catch(() => ({ hours: [] }))]);
     street = await api(`/boards/${encodeURIComponent(id)}/street`);

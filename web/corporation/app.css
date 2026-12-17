@@ -108,6 +108,16 @@ tbody tr.on td{background:var(--shade)} tbody tr.on td:first-child{position:rela
 .right{text-align:right} th.right button{flex-direction:row-reverse}
 td .state{white-space:nowrap;display:flex;align-items:flex-start;line-height:1.35} td .state svg{width:20px;height:20px}
 .tuck{display:none!important}
+.c-demo{width:1%;text-align:center}
+.btn.demo-delete{min-height:42px;padding:7px 12px;border:1px solid var(--breaks_rule);color:var(--breaks_rule);font-size:15px}
+.btn.demo-delete:hover,#ask .demo-delete{background:var(--breaks_rule);color:white}
+.demo-action{justify-content:space-between;flex-wrap:wrap}
+.demo-bin{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0;font-weight:600}
+@container main (max-width:480px){
+  .c-demo{padding-inline:4px 8px!important}.c-demo .btn{padding-inline:8px}
+  table:has(.c-demo) td{padding-inline:6px}
+  table:has(.c-demo) .state{white-space:normal}
+}
 
 /* Time left on a notice: one mark per day */
 .days{display:flex;flex-direction:column;gap:6px;font-weight:600}

@@ -16,6 +16,7 @@ const el = Object.fromEntries(['desk', 'nav', 'main', 'title', 'fresh', 'again',
   'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say', 'alarm', 'banner', 'map', 'map-box', 'map-note', 'wind', 'key'].map((id) => [id, document.getElementById(id)]));
 
 let boards = null;             // the register, null until it first loads
+let demo = { enabled: false, deleted: [] };
 let updatedAt = 0;
 let problem = '';              // why the last update failed
 let here = { page: 'map', id: null };
@@ -122,9 +123,15 @@ async function refresh() {
   readWind();
   el.again.setAttribute('aria-busy', 'true');
   try {
-    const next = await api('/boards');
+    const [next, session] = await Promise.all([api('/boards'), api('/demo')]);
     if (mine !== newest) return;
+    demo = session;
     boards = next;
+    for (const id of demo.deleted) { full.delete(id); mark.delete(id); }
+    if (demo.deleted.includes(here.id)) {
+      history.replaceState(null, '', link(here.page));
+      route();
+    }
     updatedAt = Date.now();
     problem = '';
   } catch (e) {
@@ -211,6 +218,11 @@ const COLUMNS = {
   due: { name: 'Time to reply', cell: dueCell },
 };
 
+function deleteButton(id) {
+  return html`<button type="button" class="btn demo-delete" data-delete="${id}" data-key="delete ${id}"
+    aria-label="Delete ${id} from demo">Delete</button>`;
+}
+
 function table(rows, names, sorted = false) {
   const head = (key) => {
     const c = COLUMNS[key];
@@ -218,8 +230,9 @@ function table(rows, names, sorted = false) {
     return html`<th scope="col" class="c-${key}${c.right ? ' right' : ''}"${raw(on ? ` aria-sort="${look.down ? 'descending' : 'ascending'}"` : '')}>${
       sorted && c.by ? html`<button type="button" data-sort="${key}" data-key="sort ${key}">${c.name}<i aria-hidden="true"></i></button>` : c.name}</th>`;
   };
-  return html`<table class="in-${here.page}"><thead><tr>${names.map(head)}</tr></thead><tbody>${rows.map((b) => html`
-    <tr${raw(b.id === here.id ? ' class="on"' : '')}>${names.map((key) => html`<td class="c-${key}${COLUMNS[key].right ? ' right' : ''}">${COLUMNS[key].cell(b)}</td>`)}</tr>`)}</tbody></table>`;
+  return html`<table class="in-${here.page}"><thead><tr>${names.map(head)}${demo.enabled && html`<th scope="col" class="c-demo">Demo</th>`}</tr></thead><tbody>${rows.map((b) => html`
+    <tr${raw(b.id === here.id ? ' class="on"' : '')}>${names.map((key) => html`<td class="c-${key}${COLUMNS[key].right ? ' right' : ''}">${COLUMNS[key].cell(b)}</td>`)}
+      ${demo.enabled && html`<td class="c-demo">${deleteButton(b.id)}</td>`}</tr>`)}</tbody></table>`;
 }
 
 const empty = (picture, title, text, button = '') =>
@@ -318,8 +331,11 @@ function draw() {
   } else if (boards) {
     const view = views[here.page]();
     paint(el.title, html`<h1>${view.title}</h1>${view.sub && html`<p class="soft">${view.sub}</p>`}`);
-    paint(el.chips, view.chips ?? '');
-    el.chips.hidden = !view.chips;
+    const deleted = here.page === 'all' && demo.deleted.length > 0;
+    paint(el.chips, html`${view.chips}${deleted && html`<div class="demo-bin">
+      <span>Deleted from demo</span>${demo.deleted.map(id => html`<button class="chip" type="button"
+        data-restore="${id}" data-key="restore ${id}">Restore ${id}</button>`)}</div>`}`);
+    el.chips.hidden = !view.chips && !deleted;
     paint(el.list, view.body);
     if (view.found !== undefined && view.found !== draw.found) { draw.found = view.found; el.say.textContent = view.found; }
     drawFilters();
@@ -522,7 +538,8 @@ function summary(b) {
     ${b.sample && html`<p class="note">Sample billboard on a real street. Its presence here is unverified.</p>`}
     <p class="soft">${b.street ? `${b.street}, ` : ''}${b.zone_name}, ward ${b.ward}</p>
     ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}
-    <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>`;
+    <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>
+    ${demo.enabled && html`<div class="row demo-action"><span class="soft small">Temporary demo action</span>${deleteButton(b.id)}</div>`}`;
 }
 
 /** Both outlines at the same scale, standing on the same ground. */
@@ -734,6 +751,33 @@ async function downloadDraft(button) {
   });
 }
 
+async function changeDemoBoard(id, deleted) {
+  await api(`/demo/boards/${encodeURIComponent(id)}`, { method: deleted ? 'DELETE' : 'PUT' });
+  await refresh();
+  toast(deleted ? `${id} deleted from demo. Restore it in All boards.` : `${id} restored.`);
+}
+
+function askDelete(id) {
+  el.ask.innerHTML = html`<form>
+    <h2 id="ask-title">Delete ${id} from this demo?</h2>
+    <p>This hides the board and its jobs until you restore it in All boards or restart the demo. Photos, reports and compliance history stay saved.</p>
+    <p class="error" role="alert"></p>
+    <div class="row"><button class="btn demo-delete" type="submit">Delete from demo</button>
+      <button class="btn plain" type="button" data-close>Cancel</button></div></form>`;
+  el.ask.showModal();
+  $('[data-close]', el.ask).focus();
+  $('form', el.ask).onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    busy($('[type=submit]', form), 'Deleting', async () => {
+      try {
+        await changeDemoBoard(id, true);
+        if (form.isConnected) el.ask.close();
+      } catch (e) { $('.error', form).textContent = e.message; }
+    });
+  };
+}
+
 function ask(action) {
   const b = full.get(here.id);
   if (action === 'removed' || action === 'reference') {
@@ -792,7 +836,9 @@ function keep() {
 document.addEventListener('click', (event) => {
   const hit = (name) => event.target.closest(`[data-${name}]`);
   let on;
-  if ((on = hit('act'))) ask(on.dataset.act);
+  if ((on = hit('delete'))) askDelete(on.dataset.delete);
+  else if ((on = hit('restore'))) busy(on, 'Restoring', () => changeDemoBoard(on.dataset.restore, false)).catch(e => toast(e.message));
+  else if ((on = hit('act'))) ask(on.dataset.act);
   else if (hit('reference')) ask('reference');
   else if (hit('tree-layer')) filterTrees(!treesOnly);
   else if ((on = hit('draft'))) downloadDraft(on);
