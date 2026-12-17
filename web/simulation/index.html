@@ -1,16 +1,17 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <!-- 3D wind tunnel. One file, no build step. Physics must match backend/hoarding/physics.py. -->
-<title>Hoarding wind tunnel</title>
+<title>Wind tunnel</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;800&display=swap">
 <style>
-:root{color-scheme:light;--bg:#fff;--ink:#1c1a17;--soft:#625b52;--line:#ddd5c9;--bad:#c9210f;--ok:#12774a}
+/* Colours match web/shared/app.css. This page keeps its own rules because it works alone. */
+@font-face{font-family:"Anek Latin";src:url(/shared/fonts/anek-latin.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;font-display:swap}
+:root{color-scheme:light;--bg:#f7f1e3;--card:#fffaf0;--shade:#ece2cd;--ink:#211a14;--soft:#5f5346;--line:#d8caaf;--bad:#a3102f;--ok:#17693b;--orange:#f76b2d}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Anek Latin",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 350px;overflow-x:clip}
 button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:3px solid #1c1a17;outline-offset:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 @media(max-width:819px){html,body{height:auto}body{display:block}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
@@ -18,26 +19,26 @@ button,input,select{font:inherit;color:inherit}
 #stage{display:flex;flex-direction:column;position:relative;height:100%;min-height:420px;background:#efc9a4;overflow:hidden}
 #view{flex:1;min-height:0;position:relative}
 #stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
-#stage h1{position:absolute;left:20px;top:16px;margin:0;font-size:clamp(28px,4vw,44px);line-height:1;font-weight:800;pointer-events:none;z-index:2}
-#hint{margin:0;padding:8px 20px;font-size:14px;background:#fff;pointer-events:none;z-index:2}
-.tag{position:absolute;left:0;top:0;padding:2px 8px;font-size:14px;font-weight:600;background:#fff;white-space:nowrap;pointer-events:none;border-radius:3px}
+#stage h1{position:absolute;left:20px;top:16px;margin:0;font-size:clamp(28px,4vw,44px);line-height:1;font-weight:700;font-stretch:110%;pointer-events:none;z-index:2}
+#hint{margin:0;padding:10px 20px;font-size:15px;background:var(--bg);pointer-events:none;z-index:2}
+.tag{position:absolute;left:0;top:0;padding:2px 8px;font-size:14px;font-weight:600;background:var(--card);white-space:nowrap;pointer-events:none;border-radius:3px}
 #tl{background:var(--ok);color:#fff}#tz{background:var(--bad);color:#fff}
 #wait{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
 @media(max-width:819px){#stage{height:54vh}}
 </style>
-<main id="stage"><div id="view"></div><h1>Hoarding wind tunnel</h1><div id="wait">Loading the 3D street</div>
+<main id="stage"><div id="view"></div><h1>Wind tunnel</h1><div id="wait">Loading the 3D street</div>
 <div class="tag" id="tw"></div><div class="tag" id="th"></div><div class="tag" id="tl"></div><div class="tag" id="tz"></div>
 <p id="hint">Drag the white corner balls to resize the board. Drag the bus stop to move it. Drag anywhere else to look around.</p></main>
 <style>
 aside{height:100%;overflow-y:auto;padding:18px 20px 24px;border-left:1px solid var(--line)}
 aside h2{font-size:16px;margin:18px 0 4px;font-weight:600}
-.seg{display:flex;border:1px solid var(--ink);border-radius:6px;overflow:hidden}
-.seg button{flex:1;min-height:44px;border:0;background:#fff;cursor:pointer;font-weight:500}
+.seg{display:flex;border:1px solid var(--ink);border-radius:10px;overflow:hidden}
+.seg button{flex:1;min-height:44px;border:0;background:var(--card);cursor:pointer;font-weight:500}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
-#vf{font-size:64px;line-height:.95;font-weight:800;display:block;margin-top:14px}
+#vf{font-size:64px;line-height:.95;font-weight:700;font-stretch:110%;display:block;margin-top:14px}
 #vf small{font-size:20px;font-weight:600}
 #say{margin:4px 0 12px}
-.meter{height:14px;background:#eee7dc;border-radius:3px;overflow:hidden}
+.meter{height:14px;background:var(--shade);border-radius:3px;overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--ok)}
 .row{display:flex;justify-content:space-between;gap:12px;font-size:15px}
 .row b{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -45,12 +46,12 @@ label.s{display:block;margin-top:10px}
 input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--ink);cursor:pointer}
 #wind{accent-color:var(--bad)}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.acts button{min-height:48px;border:1px solid var(--ink);border-radius:6px;background:#fff;font-weight:600;cursor:pointer}
-#storm{background:var(--bad);border-color:var(--bad);color:#fff}
+.acts button{min-height:48px;border:1px solid var(--ink);border-radius:10px;background:var(--card);font-weight:600;cursor:pointer}
+#storm{background:var(--orange);border-color:transparent;box-shadow:inset 0 -2px 0 #c94c14}
 #rules{list-style:none;margin:0;padding:0}
 #rules li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
 #rules b{color:var(--ok);white-space:nowrap}#rules .x b{color:var(--bad)}
-select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 10px;font-size:16px}
+select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
 .chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:20px;height:20px;accent-color:var(--ok)}
 details{margin-top:14px;font-size:15px;color:var(--soft)}summary{min-height:32px;cursor:pointer;color:var(--ink);font-weight:600}
 a{color:inherit}
