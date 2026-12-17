@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- 3D wind tunnel. One file, no build step. Physics must match backend/hoarding/physics.py. -->
+<title>Hoarding wind tunnel</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;800&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#1c1a17;--soft:#625b52;--line:#ddd5c9;--bad:#c9210f;--ok:#12774a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Anek Latin",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 350px;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1c1a17;outline-offset:2px}
+@media(max-width:819px){html,body{height:auto}body{display:block}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#stage{display:flex;flex-direction:column;position:relative;height:100%;min-height:420px;background:#efc9a4;overflow:hidden}
+#view{flex:1;min-height:0;position:relative}
+#stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#stage h1{position:absolute;left:20px;top:16px;margin:0;font-size:clamp(28px,4vw,44px);line-height:1;font-weight:800;pointer-events:none;z-index:2}
+#hint{margin:0;padding:8px 20px;font-size:14px;background:#fff;pointer-events:none;z-index:2}
+.tag{position:absolute;left:0;top:0;padding:2px 8px;font-size:14px;font-weight:600;background:#fff;white-space:nowrap;pointer-events:none;border-radius:3px}
+#tl{background:var(--ok);color:#fff}#tz{background:var(--bad);color:#fff}
+#wait{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+@media(max-width:819px){#stage{height:54vh}}
+</style>
+<main id="stage"><div id="view"></div><h1>Hoarding wind tunnel</h1><div id="wait">Loading the 3D street</div>
+<div class="tag" id="tw"></div><div class="tag" id="th"></div><div class="tag" id="tl"></div><div class="tag" id="tz"></div>
+<p id="hint">Drag the white corner balls to resize the board. Drag the bus stop to move it. Drag anywhere else to look around.</p></main>
+<style>
+aside{height:100%;overflow-y:auto;padding:18px 20px 24px;border-left:1px solid var(--line)}
+aside h2{font-size:16px;margin:18px 0 4px;font-weight:600}
+.seg{display:flex;border:1px solid var(--ink);border-radius:6px;overflow:hidden}
+.seg button{flex:1;min-height:44px;border:0;background:#fff;cursor:pointer;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+#vf{font-size:64px;line-height:.95;font-weight:800;display:block;margin-top:14px}
+#vf small{font-size:20px;font-weight:600}
+#say{margin:4px 0 12px}
+.meter{height:14px;background:#eee7dc;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ok)}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.row b{font-variant-numeric:tabular-nums;white-space:nowrap}
+label.s{display:block;margin-top:10px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--ink);cursor:pointer}
+#wind{accent-color:var(--bad)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.acts button{min-height:48px;border:1px solid var(--ink);border-radius:6px;background:#fff;font-weight:600;cursor:pointer}
+#storm{background:var(--bad);border-color:var(--bad);color:#fff}
+#rules{list-style:none;margin:0;padding:0}
+#rules li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+#rules b{color:var(--ok);white-space:nowrap}#rules .x b{color:var(--bad)}
+select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 10px;font-size:16px}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:20px;height:20px;accent-color:var(--ok)}
+details{margin-top:14px;font-size:15px;color:var(--soft)}summary{min-height:32px;cursor:pointer;color:var(--ink);font-weight:600}
+a{color:inherit}
+@media(max-width:819px){aside{height:auto;border:0}}
+</style>
+<aside>
+<div class="seg" role="group" aria-label="Scene"><button id="p0" aria-pressed="true">Sample street</button><button id="p1" aria-pressed="false">Ghatkopar 2024</button></div>
+<output id="vf" aria-live="off"></output>
+<p id="say"></p>
+<div class="row"><span>Wind load against strength</span><b id="ld"></b></div><div class="meter"><i id="lb"></i></div>
+<label class="s" for="wind"><span class="row"><span>Wind speed</span><b id="o-wind"></b></span></label><input type="range" id="wind" min="0" max="220" value="60">
+<div class="acts"><button id="storm">Raise the storm</button><button id="reset">Stand it back up</button></div>
+<h2>The board</h2>
+<label for="w"><span class="row"><span>Width</span><b id="o-w"></b></span></label><input type="range" id="w" min="4" max="20" step="0.1" value="15">
+<label for="h"><span class="row"><span>Height</span><b id="o-h"></b></span></label><input type="range" id="h" min="2" max="14" step="0.1" value="9">
+<label for="c"><span class="row"><span>Gap below the board</span><b id="o-c"></b></span></label><input type="range" id="c" min="1" max="8" step="0.1" value="3">
+<label for="a"><span class="row"><span>Anchor strength left</span><b id="o-a"></b></span></label><input type="range" id="a" min="30" max="100" value="100">
+<h2>In the fall zone</h2>
+<div class="row"><span>People standing</span><b id="np"></b></div><div class="row"><span>Vehicles right now</span><b id="nv"></b></div>
+<div class="seg" role="group" aria-label="Wind direction" style="margin-top:8px"><button id="d1" aria-pressed="true">Wind to road</button><button id="d0" aria-pressed="false">Wind to buildings</button></div>
+<div id="law"><h2><label for="road">Size rules for this road</label></h2>
+<select id="road"><option value="0">Road wider than 30 m</option><option value="1">Road 15 to 30 m wide</option><option value="2">Road 9 to 15 m wide</option></select></div>
+<ul id="rules"></ul>
+<label class="chk"><input type="checkbox" id="ghost" checked>Show the legal size on the board</label>
+<details><summary>How the number is worked out</summary>
+<p>The wind's push on a flat board grows with the square of wind speed. Multiply by board area and by the height of its centre to get the tipping load at the base.</p>
+<p id="cal"></p>
+<p>This is a screening estimate. It ignores gust dynamics, the frame, shape effects and soil, so it can't certify a structure. The street, people and vehicles are sample content.</p>
+<p>Sources: <a href="https://citizenmatters.in/chennai-hoarding-rules-violations-gcc/">Citizen Matters on the Tamil Nadu rules</a>, <a href="https://www.freepressjournal.in/mumbai/ghatkopar-billboard-had-weak-foundation-vjti">Free Press Journal on the VJTI report</a>.</p></details>
+</aside>
+<script src="vendor/three-0.160.0.min.js"></script>
+<script>{
+const $=i=>document.getElementById(i),T=window.THREE,stage=$('stage');
+const start=saved=>{
+if(!T){$('wait').textContent='The 3D library did not load. Check the connection and reload.';return}
+let R;try{R=new T.WebGLRenderer({antialias:true})}catch(e){$('wait').textContent='This browser has 3D graphics switched off.';return}
+$('wait').remove();$('view').append(R.domElement);
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,cv=R.domElement;
+R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new T.Scene(),cam=new T.PerspectiveCamera(38,1,.5,600);
+const LIM=[[12,6],[10,4.5],[8,4]],FT=.3048;
+let s=Object.assign({p:0,w:15,h:9,c:3,a:100,wind:60,dir:1,road:0,ghost:true,bus:4},saved);
+let th=0,om=0,over=0,down=false,ramp=false,shake=0,view={az:.72,el:.2,r:46};
+// ---- physics: tipping load = wind^2 * area * height of centre. Drag factor cancels out of the failure speed.
+const arm=()=>s.w*s.h*(s.c+s.h/2);
+const cap=()=>(s.p?49*49*(120*FT)**2*(4+60*FT):180*180*12*6*6)*s.a/100;
+const vfail=()=>Math.sqrt(cap()/arm());
+const lim=()=>s.p?[40*FT,40*FT]:LIM[s.road];
+// ---- scene
+const day=new T.Color('#f3cfa6'),gale=new T.Color('#5d6a70'),sky=new T.Color();
+S.background=sky;S.fog=new T.Fog(0,90,260);
+const hemi=new T.HemisphereLight('#fff3e2','#8a7a66',1.5),sun=new T.DirectionalLight('#ffe2b8',2.6);
+sun.position.set(-34,52,38);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0006;
+Object.assign(sun.shadow.camera,{left:-60,right:60,top:60,bottom:-50,far:170});S.add(hemi,sun);
+const M=(c,o)=>new T.MeshStandardMaterial({color:c,roughness:.9,...o});
+const box=(g,w,h,d,x,y,z,m)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);b.castShadow=b.receiveShadow=true;g.add(b);return b};
+const flat=(g,w,d,x,y,z,m)=>{const b=new T.Mesh(new T.PlaneGeometry(w,d),m);b.rotation.x=-Math.PI/2;b.position.set(x,y,z);b.receiveShadow=true;g.add(b);return b};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+flat(S,600,600,0,-.02,0,M('#cdb28c'));
+const street=new T.Group(),pump=new T.Group(),town=new T.Group();S.add(street,pump,town);
+const tar=M('#4b4a4b'),white=M('#f4eee2'),pave=M('#b9aa96');
+flat(street,400,18,0,.01,16,tar);flat(street,400,5,0,.03,4.2,pave);flat(street,400,5,0,.03,27.6,pave);
+for(let x=-190;x<190;x+=7){flat(street,3,.18,x,.03,11.5,white);flat(street,3,.18,x,.03,20.5,white)}
+box(street,400,.35,.7,0,.2,16,M('#d8c9a8'));
+const walls=['#d98e6a','#e9d7b4','#6f9a94','#c9705a','#e6b65c','#b9c4b4'],glass=M('#39464b',{roughness:.3});
+const block=(x,z,face)=>{const w=9+rnd()*7,h=7+Math.floor(rnd()*5)*3.2,d=10;box(town,w,h,d,x,h/2,z,M(walls[Math.floor(rnd()*6)]));
+ box(town,w+.5,.5,d+.5,x,h+.2,z,M('#8f8171'));for(let y=2;y<h-1;y+=3.2)for(let i=-w/2+1.5;i<w/2-1;i+=2.6)box(town,1.3,1.5,.12,x+i,y+.5,z+face*(d/2+.03),glass);return w};
+for(let x=-85;x<90;x+=15.5)block(x,-19,1);for(let x=-85;x<90;x+=15.5)block(x+4,s.p?56:54,-1);
+const leaf=M('#5c8a3c'),bark=M('#6b4d36');
+const tree=(x,z)=>{box(street,.35,3,.35,x,1.5,z,bark);for(const[a,b,c,r]of[[0,4.2,0,1.7],[1,3.6,.4,1.2],[-.9,3.7,-.3,1.3]]){const t=new T.Mesh(new T.IcosahedronGeometry(r,1),leaf);t.position.set(x+a,b,z+c);t.castShadow=true;street.add(t)}};
+for(const x of[-46,-34,-22,22,33,45])tree(x,5.6);for(let x=-50;x<55;x+=13)tree(x,29);
+// fuel station for the replay: schematic
+flat(pump,90,44,0,.02,26,M('#8d8a85'));box(pump,30,1,15,0,6.5,20,M('#f2efe9'));box(pump,30.2,.5,15.2,0,6.9,20,M('#c9210f'));
+for(const x of[-11,0,11])for(const z of[15,25]){box(pump,.6,6,.6,x,3,z,white);box(pump,1.1,1.9,.8,x+1.4,.95,z,M('#c9210f'))}
+// people
+const people=[],skin=M('#8a5a3c'),ringM=new T.MeshBasicMaterial({color:'#c9210f'});
+const person=(g,x,z)=>{const o=new T.Group(),b=new T.Mesh(new T.CylinderGeometry(.2,.28,1.25,8),M(['#2f6f73','#d9573b','#f0c24b','#7b3f61','#f4eee2','#3d4f86'][people.length%6]));b.position.y=.65;b.castShadow=true;
+ const hd=new T.Mesh(new T.SphereGeometry(.19,10,8),skin);hd.position.y=1.48;const r=new T.Mesh(new T.RingGeometry(.42,.6,20),ringM);r.rotation.x=-Math.PI/2;r.position.y=.06;o.add(b,hd,r);o.position.set(x,0,z);g.add(o);people.push({o,r});return o};
+const stop=new T.Group();street.add(stop);box(stop,6,.18,2.2,0,2.7,0,M('#2f6f73'));box(stop,6,2.5,.1,0,1.4,-1,M('#bcd0cc',{transparent:true,opacity:.55}));for(const x of[-2.8,2.8])box(stop,.12,2.7,.12,x,1.35,.9,white);box(stop,4,.1,.5,0,.55,-.6,bark);
+for(const[x,z]of[[-2,.2],[-1.1,-.2],[-.3,.5],[.6,.1],[1.5,.4],[2.2,-.1]])person(stop,x,z);stop.position.set(s.bus,0,4.1);
+for(const[x,z]of[[-17,4],[-11.5,3.4],[-6.4,4.8],[-3.6,5.4],[12,4.6],[16.5,3.6],[19,5],[-9,27],[-2,26.6],[6,27.6],[14,26.8],[-8,-4],[-3,-6],[5,-7]])person(street,x,z);
+// traffic
+const cars=[];const car=(x,z,d,k)=>{const g=new T.Group(),c=M(['#d9573b','#f4eee2','#2f6f73','#e0a52e'][cars.length%4]);
+ if(k==='bus'){box(g,9.5,2.7,2.4,0,1.75,0,M('#b5352a'));box(g,8.6,.9,2.46,0,2.2,0,glass)}
+ else if(k==='auto'){box(g,2.4,.8,1.3,0,.75,0,M('#e8b21f'));box(g,1.7,.8,1.25,-.2,1.5,0,M('#3a6b35'))}
+ else{box(g,4,.75,1.7,0,.7,0,c);box(g,2.1,.65,1.5,-.1,1.35,0,glass)}
+ for(const a of[-.32,.32])for(const b of[-.6,.6]){const w=new T.Mesh(new T.CylinderGeometry(.33,.33,.2,12),M('#222'));w.rotation.x=Math.PI/2;w.position.set(a*(k==='bus'?9:k==='auto'?2.4:4),.33,b*(k==='bus'?1.9:1.3));g.add(w)}
+ g.position.set(x,0,z);street.add(g);cars.push({g,d,v:k==='bus'?6:k==='auto'?7:9,k})};
+car(-40,9,1);car(-12,9,1,'auto');car(16,9,1);car(-28,13.8,1,'bus');car(9,13.8,1);car(34,13.8,1,'auto');car(30,18.4,-1);car(-5,18.4,-1,'auto');car(2,23,-1,'bus');car(-32,23,-1);
+for(const[x,z]of[[-8,19],[4,17],[12,21],[-16,24]]){box(pump,4,.75,1.7,x,.7,z,M('#d8d3ca'));box(pump,2.1,.65,1.5,x,1.35,z,glass)}
+// ad artwork
+const ac=document.createElement('canvas'),art=new T.CanvasTexture(ac);art.colorSpace=T.SRGBColorSpace;art.anisotropy=8;
+const paint=()=>{const k=1024/Math.max(s.w,s.h),W=ac.width=Math.round(s.w*k),H=ac.height=Math.round(s.h*k),g=ac.getContext('2d'),u=Math.min(W/1.67,H);
+ g.fillStyle='#0f6b6b';g.fillRect(0,0,W,H);const sx=W-u*.42,sy=H*.52;g.fillStyle='#f6b93b';g.beginPath();g.arc(sx,sy,u*.4,0,7);g.fill();
+ g.fillStyle='#e9e4da';g.beginPath();g.moveTo(sx-u*.17,sy-u*.22);g.lineTo(sx+u*.17,sy-u*.22);g.lineTo(sx+u*.12,sy+u*.24);g.lineTo(sx-u*.12,sy+u*.24);g.fill();
+ g.fillStyle='#b9b2a5';g.beginPath();g.moveTo(sx+u*.06,sy-u*.22);g.lineTo(sx+u*.17,sy-u*.22);g.lineTo(sx+u*.12,sy+u*.24);g.lineTo(sx+u*.04,sy+u*.24);g.fill();
+ g.fillStyle='#6b3a1e';g.beginPath();g.ellipse(sx,sy-u*.22,u*.17,u*.045,0,0,7);g.fill();g.fillStyle='#fff6e6';g.beginPath();g.ellipse(sx-u*.03,sy-u*.225,u*.11,u*.028,0,0,7);g.fill();
+ g.fillStyle='#fff6e6';g.font=`800 ${u*.2}px "Anek Latin",sans-serif`;g.textBaseline='middle';const room=W-u*.9-u*.08;['Kaapi','before','chaos'].forEach((t,i)=>g.fillText(t,u*.08,H/2+(i-1)*u*.2,Math.max(room,u*.3)));
+ art.dispose();art.needsUpdate=true};
+// board: pivots about its base
+const rig=new T.Group();S.add(rig);const steel=M('#6f7478',{metalness:.3,roughness:.6}),artM=M('#fff',{map:art}),back=M('#8a8f90');
+const red=new T.MeshBasicMaterial({color:'#e02a14',transparent:true,opacity:.62,depthWrite:false}),green=new T.MeshBasicMaterial({color:'#18b36b'}),ballM=new T.MeshBasicMaterial({color:'#fff'});
+const ext=new T.Group(),balls=[-1,1].map(d=>{const b=new T.Mesh(new T.SphereGeometry(1,20,14),ballM);b.userData.d=d;rig.add(b);return b});rig.add(ext);
+const zone=flat(S,1,1,0,.08,0,new T.MeshBasicMaterial({color:'#e02a14',transparent:true,opacity:.3,depthWrite:false}));zone.receiveShadow=false;
+const strut=(x1,y1,z1,x2,y2,z2,r)=>{const a=new T.Vector3(x1,y1,z1),b=new T.Vector3(x2,y2,z2),m=new T.Mesh(new T.CylinderGeometry(r,r,a.distanceTo(b),8),steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),b.sub(a).normalize());m.castShadow=true;ext.add(m)};
+const build=()=>{ext.traverse(o=>o.geometry&&o.geometry.dispose());ext.clear();const{w,h,c}=s,top=c+h,[lw,lh]=lim(),k=Math.max(.14,w*.011);
+ const b=new T.Mesh(new T.BoxGeometry(w,h,.3),[back,back,back,back,artM,back]);b.position.set(0,c+h/2,.25);b.castShadow=true;b.receiveShadow=true;ext.add(b);
+ const n=Math.max(2,Math.round(w/5));for(let i=0;i<n;i++){const x=-w/2+w*(i+.5)/n;strut(x,0,-.1,x,top,-.1,k);strut(x,0,-1.6-h*.06,x,top*.8,-.2,k*.7);for(let j=1;j<4;j++)strut(x,top*.2*j,-.1,x,top*.2*j,-(1.6+h*.06)*(1-j*.25),k*.45);if(i)strut(x-w/n,c*.1,-.1,x,c,-.1,k*.5)}
+ for(const y of[c+h*.2,c+h*.5,c+h*.8]){strut(-w/2,y,-.15,w/2,y,-.15,k*.6)}
+ if(s.ghost){const z=.5,iw=Math.min(w,lw),ih=Math.min(h,lh),P=(a,d,x,y)=>{if(a<.05||d<.05)return;const m=new T.Mesh(new T.PlaneGeometry(a,d),red);m.position.set(x,y,z);ext.add(m)};
+  P((w-iw)/2,h,-(w+iw)/4,c+h/2);P((w-iw)/2,h,(w+iw)/4,c+h/2);P(iw,h-ih,0,c+ih+(h-ih)/2);
+  const t=Math.max(.14,lw*.014);for(const[a,d,x,y]of[[lw+t,t,0,c],[lw+t,t,0,c+lh],[t,lh,-lw/2,c+lh/2],[t,lh,lw/2,c+lh/2]]){const m=new T.Mesh(new T.BoxGeometry(a,d,t),green);m.position.set(x,y,z+.1);ext.add(m)}}
+ balls.forEach(q=>{q.position.set(q.userData.d*w/2,top,.4);q.scale.setScalar(s.p?1:.42)});
+ zone.scale.set(w,top,1);zone.position.z=s.dir*top/2};
+// wind streaks and dust
+const N=170,sp=new Float32Array(N*6),sg=new T.BufferGeometry();sg.setAttribute('position',new T.BufferAttribute(sp,3));
+const st=Array.from({length:N},()=>[(rnd()-.5)*80,rnd()*26+.5,(rnd()-.5)*100,.6+rnd()*.7]),sm=new T.LineBasicMaterial({color:'#fff',transparent:true,opacity:0});const streak=new T.LineSegments(sg,sm);streak.frustumCulled=false;S.add(streak);
+const DN=240,dp=new Float32Array(DN*3),dv=[],dg=new T.BufferGeometry();dg.setAttribute('position',new T.BufferAttribute(dp,3));const dm=new T.PointsMaterial({color:'#d8c4a2',size:1.5,transparent:true,opacity:0,depthWrite:false});const dust=new T.Points(dg,dm);dust.frustumCulled=false;S.add(dust);
+const puff=()=>{dm.opacity=.75;const L=s.c+s.h;for(let i=0;i<DN;i++){dp.set([(Math.random()-.5)*s.w*1.1,.3,s.dir*(s.c+Math.random()*s.h)],i*3);dv[i]=[(Math.random()-.5)*7,Math.random()*5,(Math.random()-.5)*7]}};
+// ---- readouts
+const set=(i,t)=>{if($(i).textContent!==t)$(i).textContent=t},f=x=>x.toFixed(1)+' m';
+const panel=()=>{const v=vfail(),top=s.c+s.h,[lw,lh]=lim();$('vf').innerHTML=Math.round(v)+' <small>km/h</small>';
+ $('vf').style.color=v<=s.wind?'var(--bad)':v<150?'#a34700':'var(--ok)';
+ $('say').textContent=s.p?(down?'Down. On 13 May 2024 the real collapse killed 17 people.':'Wind speed at which the base gives way. The wind reached 87 km/h that day.')
+  :down?'Down. The base could not hold this board.':v>=179.5?'The board should stand up to the 180 km/h in its certificate.':'Expected failure wind speed. The certificate was issued for a 12 × 6 m board at 180 km/h.';
+ for(const[k,u]of[['w',' m'],['h',' m'],['c',' m'],['a',' %'],['wind',' km/h']]){$(k).value=s[k];set('o-'+k,(u===' m'?(+s[k]).toFixed(1):Math.round(s[k]))+u)}
+ const ru=[['Width',s.w,lw],['Height',s.h,lh]];if(!s.p)ru.push(['Top above ground',top,10]);
+ $('rules').innerHTML=ru.map(([n,a,b])=>`<li class="${a>b+.051?'x':''}"><span>${n} ${a.toFixed(1)} of ${b.toFixed(1)} m</span><b>${a>b+.051?(a-b).toFixed(1)+' m over':'Within limit'}</b></li>`).join('');
+ set('tw',f(s.w));set('th',f(s.h));set('tl',`Legal ${lw.toFixed(1)} × ${lh.toFixed(1)} m`);
+ $('law').hidden=!!s.p;$('road').value=s.road;$('ghost').checked=s.ghost;
+ $('cal').textContent=s.p?'For this scene the strength is set so the 120 × 120 ft board fails at 49 km/h, the figure in the VJTI report. The 4 m gap below the board and the site layout are assumed. The limit shown is the 40 × 40 ft Mumbai limit.':'Strength is set by the stability certificate: here, a 12 × 6 m board with a 3 m gap, good for 180 km/h. A bigger or higher board on the same base fails sooner. Both certificate figures are sample values.';
+ for(const i of[0,1]){$('p'+i).setAttribute('aria-pressed',s.p===i);$('d'+i).setAttribute('aria-pressed',s.dir===i*2-1)}};
+const crush=on=>{const L=s.c+s.h,i=(x,z)=>on&&!s.p&&Math.abs(x)<s.w/2+1.5&&z*s.dir>-1&&z*s.dir<L+1;for(const p of people){const q=on&&p.r.visible;p.o.children[0].visible=p.o.children[1].visible=!q;p.r.position.y=q?.8:.06}for(const c of cars)c.g.scale.y=i(c.g.position.x,c.g.position.z)?.1:1;stop.children.slice(0,5).forEach(m=>m.visible=!i(s.bus,4.1))};
+const stand=()=>{crush(false);th=om=over=0;down=false;dm.opacity=0};
+const change=(re=true)=>{if(re){stand();build()}panel()};
+const scene=p=>{s.p=p;ramp=false;Object.assign(s,p?{w:120*FT,h:120*FT,c:4,a:100,wind:30,dir:1}:{w:15,h:9,c:3,a:100,wind:60,dir:1});fit();paint();change()};
+const fit=()=>{const p=s.p;$('w').max=p?40:20;$('h').max=p?40:14;street.visible=!p;pump.visible=!!p;view.r=p?112:46;view.el=p?.17:.2;view.az=.72};
+// ---- controls
+for(const k of['w','h','c','a'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;change();k<'b'||k==='c'||paint()});
+$('wind').addEventListener('input',e=>{ramp=false;s.wind=+e.target.value;panel()});
+$('storm').onclick=()=>{if(down)stand();if(s.wind>=vfail())s.wind=20;ramp=true};
+$('reset').onclick=()=>{ramp=false;stand();s.wind=Math.min(s.wind,Math.round(vfail()*.5));panel()};
+$('p0').onclick=()=>scene(0);$('p1').onclick=()=>scene(1);
+$('d0').onclick=()=>{s.dir=-1;change()};$('d1').onclick=()=>{s.dir=1;change()};
+$('road').onchange=e=>{s.road=+e.target.value;change()};$('ghost').onchange=e=>{s.ghost=e.target.checked;build();panel()};
+const ray=new T.Raycaster(),pt=new T.Vector2(),hit=new T.Vector3(),pl=new T.Plane();let drag=null,lx,ly;const ptr=new Map();let pinch=0;
+const aim=e=>{const b=cv.getBoundingClientRect();pt.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam)};
+cv.addEventListener('pointerdown',e=>{ptr.set(e.pointerId,e);cv.setPointerCapture(e.pointerId);aim(e);lx=e.clientX;ly=e.clientY;pinch=0;
+ drag=!down&&ray.intersectObjects(balls)[0]?'size':!s.p&&ray.intersectObject(stop,true)[0]?'bus':'look';if(ptr.size>1)drag='pinch'});
+cv.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId)){aim(e);cv.style.cursor=ray.intersectObjects(balls)[0]?'nwse-resize':!s.p&&ray.intersectObject(stop,true)[0]?'ew-resize':'grab';return}
+ ptr.set(e.pointerId,e);if(drag==='pinch'){const[a,b]=[...ptr.values()];if(!b)return;const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch)zoom(pinch/d);pinch=d;return}
+ if(drag==='look'){view.az-=(e.clientX-lx)*.006;view.el=Math.min(1.35,Math.max(.04,view.el+(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY;return}
+ aim(e);if(drag==='size'){pl.set(new T.Vector3(0,0,1),-.4);if(!ray.ray.intersectPlane(pl,hit))return;const q=(v,i)=>Math.round(Math.min(+$(i).max,Math.max(+$(i).min,v))*10)/10;s.w=q(Math.abs(hit.x)*2,'w');s.h=q(hit.y-s.c,'h');change();paint()}
+ else if(drag==='bus'){pl.set(new T.Vector3(0,1,0),-1);if(ray.ray.intersectPlane(pl,hit))stop.position.x=s.bus=Math.max(-28,Math.min(28,hit.x))}});
+const up=e=>{ptr.delete(e.pointerId);drag=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+const zoom=k=>{view.r=Math.min(190,Math.max(16,view.r*k))};cv.addEventListener('wheel',e=>{e.preventDefault();zoom(1+Math.sign(e.deltaY)*.08)},{passive:false});
+// ---- loop
+let W=1,H=1;const ro=new ResizeObserver(()=>{W=$('view').clientWidth;H=$('view').clientHeight;R.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix()});ro.observe($('view'));
+const pv=new T.Vector3(),tag=(id,x,y,z,on,local=true)=>{const e=$(id);pv.set(x,y,z);if(local)rig.localToWorld(pv);pv.project(cam);e.hidden=!on||pv.z>1;if(e.hidden)return;const a=e.offsetWidth;e.style.transform=`translate(${Math.max(4,Math.min(W-a-4,(pv.x+1)/2*W-a/2))}px,${Math.max(64,Math.min(H-30,(1-pv.y)/2*H-12))}px)`};
+let t0=performance.now(),time=0;
+const step=dt=>{time+=dt;const L=s.c+s.h,load=(s.wind/vfail())**2;
+ if(ramp){s.wind=Math.min(220,s.wind+dt*(s.p?11:17));if(s.wind>=220)ramp=false;panel()}
+ if(!down){over=load>=1?over+dt:0;if(over>.45){down=true;ramp=false;om=.12;panel()}
+  const sway=still?0:Math.min(load,1.1)*.02*(.6+.4*Math.sin(time*2*Math.PI/.95));th=s.dir*(Math.min(load,1.1)*.012+sway)}
+ else{const a=Math.abs(th);if(a<1.54){om+=(1.5*9.81/L*Math.sin(a+.06)+.1)*dt;th=s.dir*Math.min(1.54,a+om*dt);if(Math.abs(th)>=1.54){puff();crush(true);shake=still?0:1}}}
+ rig.rotation.x=th;if(dm.opacity>0){dm.opacity=Math.max(0,dm.opacity-dt*.28);for(let i=0;i<DN;i++)if(dv[i])for(let j=0;j<3;j++)dp[i*3+j]+=dv[i][j]*dt*dm.opacity;dg.attributes.position.needsUpdate=true}
+ const sp2=s.wind/3.6;if(!still)for(let i=0;i<N;i++){const q=st[i];q[2]+=s.dir*sp2*q[3]*dt;if(Math.abs(q[2])>55)q[2]=-s.dir*55;sp.set([q[0],q[1],q[2],q[0],q[1],q[2]-s.dir*sp2*.09],i*6)}
+ sm.opacity=still?0:Math.min(.75,s.wind/170);sg.attributes.position.needsUpdate=true;
+ if(!down&&!still)for(const c of cars){c.g.position.x+=c.d*c.v*dt;if(Math.abs(c.g.position.x)>70)c.g.position.x=-70*c.d;c.g.rotation.y=c.d<0?Math.PI:0}
+ const inz=(x,z,p=0)=>Math.abs(x)<s.w/2+p&&z*s.dir>-p&&z*s.dir<L+p;let n=0,m=0;
+ for(const p of people){p.o.getWorldPosition(pv);const i=!s.p&&inz(pv.x,pv.z);p.r.visible=i;n+=i}for(const c of cars)m+=!s.p&&inz(c.g.position.x,c.g.position.z,.8);
+ set('np',s.p?'Not modelled':String(n));set('nv',s.p?'Not modelled':String(m));
+ set('ld',Math.round(load*100)+' %');$('lb').style.width=Math.min(100,load*100)+'%';$('lb').style.background=load>=1?'var(--bad)':load>.6?'#c96a12':'var(--ok)';
+ $('vf').style.color=load>=1||down?'var(--bad)':vfail()<150?'#a34700':'var(--ok)';
+ const g=Math.min(1,s.wind/170);sky.copy(day).lerp(gale,g);S.fog.color.copy(sky);if(s.p){S.fog.near=160;S.fog.far=420}else{S.fog.near=90;S.fog.far=260}sun.intensity=2.6-1.5*g;hemi.intensity=1.5-.3*g;
+ const r=view.r*Math.max(1,1.25/cam.aspect),ty=s.p?15:5.5,tz=s.p?12:5;shake=Math.max(0,shake-dt*1.6);
+ cam.position.set(Math.sin(view.az)*Math.cos(view.el)*r+shake*Math.sin(time*70)*.5,ty+Math.sin(view.el)*r+shake*Math.cos(time*83)*.4,tz+Math.cos(view.az)*Math.cos(view.el)*r);cam.lookAt(0,ty,tz);
+ rig.updateMatrixWorld();cam.updateMatrixWorld();tag('tw',0,s.c+s.h+(s.p?2:.9),.4,!down);tag('th',s.w/2+(s.p?3:1.4),s.c+s.h*.62,.4,!down);const[lw]=lim();tag('tl',-lw*.2,s.c-(s.p?1.6:.7),.5,s.ghost&&!down);
+ set('tz','Fall zone, '+(L).toFixed(0)+' m deep');tag('tz',s.p?-s.w/2:-s.w/2,.2,s.dir*L*.8,true,false)};
+const frame=t=>{const dt=Math.min(.05,(t-t0)/1000);t0=t;step(dt);R.render(S,cam);requestAnimationFrame(frame)};
+fit();paint();change();document.fonts?.load('800 40px "Anek Latin"').then(paint);requestAnimationFrame(frame);
+window.sim={s,step,vfail,state:()=>({th,down})}};
+start({});
+}</script></body></html>
