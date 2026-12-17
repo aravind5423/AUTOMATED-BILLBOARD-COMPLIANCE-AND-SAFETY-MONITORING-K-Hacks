@@ -292,19 +292,127 @@ reader needs roughly 20 to 30. Stand 3 to 4 m away or use 3x zoom.
 
 ### Tree check
 
-* Save a photo when a board is approved. Compare the greenery at each visit.
-* Compare only the overlapping street outside the approved board outline. A missing patch
-  must cover at least 2% of the shared background and 20% of the original green pixels.
-  These are screening defaults to test in the field, not legal thresholds. Colour alone
-  cannot tell a tree from a green wall, a vehicle or changing light.
-* Satellite images are a hint only. [One study found the loss of single large trees with 73 to
-  78% balanced accuracy](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
-* Ask about a Green Committee permit before flagging. Storms and legal pruning also remove leaves.
-  A reported permit or storm records the observation without a new flag. An unknown permit
-  opens a permit check. A reported absence of a permit opens a tree review. The first concern
-  creates one follow up job. Staff record a reason when they resolve the review.
-* [Penalties](https://www.deccanchronicle.com/southern-states/tamil-nadu/gcc-slaps-rs-1-lakh-fine-on-individual-for-felling-tree-1932538):
-  Rs 1 lakh for illegal felling, Rs 15,000 for unauthorised pruning or nailing ads to trees.
+**The question.** Did someone clear the trees in front of this board? "Is there less green?" is
+the wrong question, because storms, seasons and lawful pruning also remove leaves.
+
+It happens often enough to matter. [In Bengaluru only the trees hiding a hoarding were cut, and
+the rest of the stretch was left alone](https://www.thenewsminute.com/amp/story/karnataka/tree-murderers-strike-again-bengaluru-30-trees-mutilated-hoarding-70647).
+[Residents near Murasoli Maran park in Perambur suspect the same here](https://www.dtnext.in/news/chennai/chennai-citizen-connect-unknown-miscreants-target-trees-at-murasoli-maran-park-in-perambur-828819).
+
+![Trees in the view zone compared with their neighbours](images/view-zone.svg)
+
+**What is built.** Two photos of the same street are lined up and green pixels compared. It
+opens a tree review with a follow up job and an officer decision. It runs only when a technician
+happens to visit, and it treats all green the same.
+
+**What we learned by testing it, 17 Dec 2026**
+
+| Test | Result | So we |
+|---|---|---|
+| Green colour on a real photo from the hackathon venue | Found about 74% of the big tree. Also marked a lawn and a water pump | Stop relying on colour |
+| The outline model we already ship, on the same tree | Outlined the whole tree from two points | Record each tree by its outline |
+| Satellite passes over Anna Salai in a year | 91 images since December 2025, about 30 clear at the board. Longest gap 48 days, July to September | Use it as a hint, never as the alarm |
+| Satellite green reading at the board over those 30 | Moves between 0.16 and 0.30 with no known felling | Never judge on one image |
+
+#### How we compare
+
+1. **Record each tree.** The technician taps a tree and its foot. The app outlines the crown and
+   works out height, crown width and distance with the same maths used for boards.
+2. **Work out the view zone.** This is the space between the board and drivers up to 100 m away
+   on the side it faces. A tree counts if its crown sits in that space and rises above the line
+   from a driver's eye to the bottom of the board. Every other tree is a neighbour.
+3. **Line up the two photos** using buildings. This part is built. The camera shows the earlier
+   photo faintly on top so the next one is taken from the same spot.
+4. **Compare tree by tree.** Same, thinner, cut back, gone, or cannot tell. Crown outline decides,
+   not colour, so a tree that dropped its leaves is not called cut.
+5. **Compare the two groups.** This is the heart of it.
+
+| Trees in the view zone | Neighbours | What the app says |
+|---|---|---|
+| Lost | Unchanged | Only the trees in front of the board changed. Review it |
+| Lost | Lost too | Looks like a storm or the season. Take new photos, no review |
+| Thinner over two visits, not cut | Unchanged | A tree may be dying. Send a technician, because trees have been poisoned for boards |
+| Unchanged | Any | No change |
+| Too few neighbours, or photos do not line up | | Cannot tell. Retake |
+
+6. **Rule out the innocent reasons.** The app looks up the strongest gust between the two photos
+   itself, instead of asking. It asks for the Green Committee application number, and whether the
+   tree is on public or private land, because [pruning or felling on private land does not need
+   the committee](https://www.dtnext.in/news/chennai/who-is-cutting-tress-734025).
+7. **Show what was gained.** How much of the board the trees hid before and after. "Hidden 60%,
+   now 5%" is the clearest fact an officer can read.
+
+The app never says who did it. It says what changed, where, and between which dates.
+
+**Starting values, to be tuned on real photos.** Cut back means at least 40% of the crown outline
+is gone. Unchanged means under 15%. A review needs two neighbours at least. A storm means a gust
+of 60 km/h or more between the photos.
+
+#### When we compare
+
+| Moment | Why then | What happens |
+|---|---|---|
+| A licence is granted, or a board is first measured | Before anyone has a reason to cut | First record of every tree. No record, no accusation later |
+| The advert changes | Reported cases name the advert the trees were cut for | Any photo with a new poster asks for a tree check within 14 days |
+| Any photo of the board arrives | It costs nothing extra | Citizen and technician photos are compared automatically |
+| A citizen reports a cut tree | Stumps get removed | Technician job due in 2 days |
+| After a gust of 60 km/h or more | Trees fall on their own | New photos become the new record. Nobody is flagged |
+| The licence is renewed | The corporation has the most say then | Tree record shown beside the renewal |
+
+#### How often
+
+| Board | Photo check at least every | Why |
+|---|---|---|
+| Trees stand in the view zone now | 60 days | There is something to gain by cutting, and fresh cuts are still visible |
+| Trees near, none in the way yet | 180 days | They can grow into the view |
+| No trees near | 365 days | Only to notice new planting |
+| An open or past tree review | 30 days, for 6 months | To catch a second cut and to see regrowth |
+
+* Any photo that lines up resets the clock. Busy streets may never need a special trip.
+* Compare with the last photo and with one from the same season a year earlier. In a dry forest in
+  southern India [leaves age and drop mostly from January to March](https://ecologicalprocesses.springeropen.com/track/pdf/10.1186/2192-1709-3-1).
+  Chennai's street trees may differ, so we record which trees shed.
+* These are starting values too. An officer can change them.
+
+#### Satellite, in the background
+
+Free Sentinel 2 images, read without an account. One point covers 10 m, about one large crown.
+
+* Once a month, take the three newest clear images. Compare the view zone with the same month last
+  year and with greenery 100 to 300 m away.
+* A drop that shows in all three and not nearby asks for a photo. It never opens a review.
+* [One study on single large trees got 73 to 78% balanced accuracy, and about half its alarms were
+  wrong](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-18-01519/article_deploy/remotesensing-18-01519.pdf).
+  Pruning and storms fooled it, and it is meant for monitoring over months.
+* For a board with no earlier photo, the [free 1 m tree height map from Meta and
+  WRI](https://registry.opendata.aws/dataforgood-fb-forestsv2/) can suggest where trees stood. Its
+  picture dates vary, so it is a clue and not a record. Chennai coverage still to be checked.
+
+#### From a flag to a decision
+
+1. Hint: satellite or one photo. Asks for a better photo.
+2. Confirmed: a technician stands there, photographs the stump or cut, and checks the permit.
+3. Review: an officer sees before, after, dates, gusts, permit answer and the view gained.
+4. Outcome: no action, sent to the Green Committee, or noted on the licence.
+
+[Fines are Rs 1 lakh for felling and Rs 15,000 for pruning without
+permission](https://www.deccanchronicle.com/southern-states/tamil-nadu/gcc-slaps-rs-1-lakh-fine-on-individual-for-felling-tree-1932538).
+[Permits take about 30 days and need a location and photos](https://citizenmatters.in/protecting-urban-green-cover-the-process-and-penalties-for-tree-felling-in-chennai/).
+We found no public list of decisions, so staff type the application number for now.
+
+#### What each person sees
+
+* **Citizen.** "Tree cut or damaged nearby" stays one tap. It now asks for one photo of the stump.
+* **Technician.** A trees step: tap each tree, see its outline, confirm. Repeat visits show the
+  earlier photo as a guide.
+* **Corporation.** A Trees section on the board: before and after slider, each tree with its
+  status, the view zone on the map, next check date. Today lists overdue checks.
+* **Simulation.** The recorded trees stand where they really are, at their real height.
+
+#### What we will not claim
+
+No naming of who cut a tree. No species from a photo. No carbon figures. Trees in other people's
+compounds are recorded only if they can be seen from the road.
 
 ### The street simulation
 
@@ -454,7 +562,7 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels | To do |
-| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | Built and tested on drawn scenes. Field validation in step 17 |
+| 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | First version built on drawn scenes. Stage 6 replaces its colour test |
 | 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos | To do |
 | 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | Draft, reply deadline and removal review built. Field validation in step 17 |
 
@@ -464,6 +572,21 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 |---|---|---|---|---|
 | 17 | `test`: real boards, offline run, full rehearsal | all | Three clean runs in a row | To do |
 | 18 | `feat(permits)`: requests for a new board | 12 | A request is tested, answered and joins the register | Done. Brought forward on request |
+
+### Stage 6. Trees, properly
+
+Steps 19 to 23 are the solid first version. Each one is useful without the next.
+
+| Step | Commit | Needs | Done when | Status |
+|---|---|---|---|---|
+| 19 | `feat(trees)`: a record for each tree, and the view zone | 8, 10 | Given a board and trees, the app says which ones hide it and by how much | To do |
+| 20 | `feat(trees)`: technician records trees with one tap each | 19 | Eight of ten trees on real photos outlined without drawing | To do |
+| 21 | `feat(trees)`: compare tree by tree, then view zone against neighbours | 19, 20 | Cut, storm, leaf fall and poor photo cases each give the right answer | To do |
+| 22 | `feat(trees)`: when to check: triggers, due dates, gust lookup | 21, 9 | A new poster, a report and a storm each set the right date | To do |
+| 23 | `feat(trees)`: Trees section for officers, and the decision | 21, 22 | An officer can go from flag to outcome on one screen | To do |
+| 24 | `feat(trees)`: monthly satellite hint | 22 | A known clearing is noticed and 18 quiet boards stay quiet | To do |
+| 25 | `feat(trees)`: recorded trees in the simulation and the driver's view | 19, 12 | The same view with and without the trees | To do |
+| 26 | `test(trees)`: 20 pairs of real photos taken on different days | 21 | No tree wrongly called gone | To do. The team takes the photos |
 
 **Map references.** Before any map or simulation work, ask for visual references and wait for
 them. The map in steps 7 and 9 and the scene in steps 10 to 12 follow them.
@@ -529,6 +652,9 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Can an officer undo a decision? | Not yet. Sending a technician reopens the board |
 | Do staff need to sign in? | Not for the demo. Needed before any public address |
 | What should the map look like? | Nearly flat, slight tilt, small 3D boards. Streets pale and simple, like a 3D map app |
+| How often to check trees in the way of a board? | Every 60 days, sooner when the advert changes |
+| Satellite in the first version of the tree check? | No. Photos first, satellite at step 24 |
+| Which real trees do we use for the 20 photo pairs? | Trees around the venue and campus |
 
 ## Rules we keep to
 
@@ -580,3 +706,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Simulation streets come alive: windows, shops, balconies, roof tanks, parks, street lamps and trees that sway with the wind |
 | 17 Dec 2026 | Street look simplified after two map references: pale buildings with faint windows, simple trees, place names. Shops, roof tanks, palms and lamps removed |
 | 17 Dec 2026 | Fixed a stray 0 that showed under the title of new requests and newly granted boards |
+| 17 Dec 2026 | Tree check planned in full: how, when and how often to compare. View zone against neighbours replaces the colour test. Not built yet |
