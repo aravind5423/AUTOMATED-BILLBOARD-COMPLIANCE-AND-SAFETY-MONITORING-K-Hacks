@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chennai billboards</title>
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+main{max-width:980px;margin:0 auto;padding:clamp(40px,9vh,96px) 20px 40px;display:flex;flex-direction:column;gap:32px}
+h1{font-size:clamp(34px,6vw,54px);max-width:14ch;line-height:1.05}
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+.ways .card{display:flex;flex-direction:column;gap:8px;padding:24px;min-height:176px}
+.ways h2+p{flex:1}
+</style>
+</head>
+<body>
+<main>
+  <div class="stack" style="--gap:14px">
+    <h1>Safer billboards for Chennai</h1>
+    <p class="soft" style="font-size:20px;max-width:48ch">Check a board in a minute. The corporation and its technicians take it from there.</p>
+  </div>
+  <div><a class="btn main" href="/citizen/">Check a billboard</a></div>
+  <div class="stack" style="--gap:12px">
+    <h2>For the corporation</h2>
+    <div class="ways">
+      <a class="card" href="/corporation/"><h3>Dashboard</h3><p class="soft">See which boards need action and decide what happens next.</p></a>
+      <a class="card" href="/technician/"><h3>Technician jobs</h3><p class="soft">Visit boards, measure them from the ground and record what you find.</p></a>
+      <a class="card" href="/simulation/"><h3>Wind tunnel</h3><p class="soft">Raise the wind on a board and see when it falls.</p></a>
+    </div>
+  </div>
+</main>
+</body>
+</html>
