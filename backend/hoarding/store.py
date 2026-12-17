@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, job_id INTEGER,
   at TEXT NOT NULL, technician TEXT NOT NULL, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL, why TEXT NOT NULL,
+  at TEXT NOT NULL, ended_at TEXT
+);
 CREATE TABLE IF NOT EXISTS log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id TEXT NOT NULL,
   at TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL
@@ -156,6 +160,17 @@ class Store:
         return self._rows("SELECT * FROM visits WHERE board_id = ? ORDER BY at DESC", board_id)
 
     # Log
+    # Wind alerts
+    def open_alert(self, board_id: str) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM alerts WHERE board_id = ? AND ended_at IS NULL", board_id)), None)
+
+    def begin_alert(self, board_id: str, why: str) -> None:
+        self._insert("alerts", board_id=board_id, why=why, at=now())
+
+    def end_alert(self, board_id: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE alerts SET ended_at = ? WHERE board_id = ? AND ended_at IS NULL", [now(), board_id])
+
     def add_log(self, board_id: str, who: str, text: str, at: str | None = None) -> None:
         self._insert("log", board_id=board_id, at=at or now(), who=who, text=text)
 
