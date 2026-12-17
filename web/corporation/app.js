@@ -1,6 +1,7 @@
-// Corporation dashboard: scan the list on the left, act on the open board on the right.
+// Corporation dashboard: scan the map or the list on the left, act on the open board on the right.
 import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, photoUrl, raw, rupees, size,
   stateIcon, stateTag, toast, when } from '/shared/app.js';
+import * as wind from './wind.js';
 
 const NOTICE_DAYS = 7; // rule 329, same as the server
 const EVERY = 30000;
@@ -8,14 +9,20 @@ const DAY = 86400000;
 // Riskiest first. Only the first three need an officer.
 const RISK = ['breaks_rule', 'not_registered', 'needs_technician', 'wind_risk', 'trees', 'unknown', 'ok', 'closed', 'removed'];
 const NEEDS_OFFICER = RISK.slice(0, 3);
+// A board at risk in the coming wind needs an officer too, whatever its own state.
+const GROUPS = [...NEEDS_OFFICER, 'wind_risk'];
 
 const el = Object.fromEntries(['desk', 'nav', 'main', 'title', 'fresh', 'again', 'tools', 'q', 'by-state', 'by-zone',
-  'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say'].map((id) => [id, document.getElementById(id)]));
+  'chips', 'list', 'foot', 'panel', 'ask', 'photo', 'say', 'alarm', 'banner', 'map', 'map-box', 'map-note', 'wind', 'key'].map((id) => [id, document.getElementById(id)]));
 
 let boards = null;             // the register, null until it first loads
 let updatedAt = 0;
 let problem = '';              // why the last update failed
-let here = { page: 'today', id: null };
+let here = { page: 'map', id: null };
+let air = null;                // what the wind is doing, null until it first loads
+let airProblem = '';
+let alarmed = '';              // the alert we have already spoken about
+let windOpen = null;           // whether the wind card is open, null until someone chooses
 let panelError = '';
 let newest = 0;                // number of the latest list request, so a slow old reply is ignored
 const full = new Map();        // board id to its details
@@ -31,11 +38,18 @@ const dueAt = (b) => +new Date(b.notice_at) + NOTICE_DAYS * DAY;
 const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
 const daysLeft = (b) => Math.round((midnight(dueAt(b)) - midnight(Date.now())) / DAY); // whole calendar days
 const hasNotice = (b) => Boolean(b.notice_at) && b.state !== 'removed';
-const needsOfficer = (b) => NEEDS_OFFICER.includes(b.state);
+const gust = (b) => air?.risks[b.id];
+const atRisk = (b) => gust(b)?.level === 'at_risk';
+const practising = () => air?.mode === 'practice';
+const windWhy = (b) => `${practising() ? 'Practice. ' : ''}${gust(b).why}`;
+const stateNeeds = (b) => NEEDS_OFFICER.includes(b.state);
+const needsOfficer = (b) => stateNeeds(b) || atRisk(b);
+const inGroup = (b, group) => (group === 'wind_risk' ? atRisk(b) : b.state === group);
 const why = (b) => (b.urgent ? 'Urgent. Parts hanging loose' : b.state_why);
 const place = (b) => b.street ?? b.zone_name;
 const natural = new Intl.Collator('en', { numeric: true }).compare;
 const pages = {
+  map: ['Map', 'map'],
   today: ['Today', 'home'], all: ['All boards', 'list'], technicians: ['Technicians', 'tool'], notices: ['Notices', 'notice'],
 };
 const link = (page, id) => `#${page}${id ? `/board-${encodeURIComponent(id)}` : ''}`;
@@ -57,19 +71,20 @@ function paint(box, markup) {
   }
 }
 
-/* Where we are: #today, #all/board-KOD%200031, or #board-KOD%200031 for Today */
+/* Where we are: #today, #all/board-KOD%200031, or #board-KOD%200031 for the map */
 
 function readHash() {
-  const [, page, id] = /^#?(today|all|technicians|notices)?\/?(?:board-(.+))?$/.exec(location.hash) ?? [];
+  const [, page, id] = /^#?(map|today|all|technicians|notices)?\/?(?:board-(.+))?$/.exec(location.hash) ?? [];
   let board = null;
   try { board = id ? decodeURIComponent(id) : null; } catch { /* a broken link opens the list */ }
-  return { page: page ?? 'today', id: board };
+  return { page: page ?? 'map', id: board };
 }
 
 let listScroll = 0;
 let byKeyboard = false;
 function route() {
-  if (location.hash === '#list') { // from the skip link
+  if (location.hash === '#list') { // from the skip link. The map has no list, so open the one with every board
+    if (here.page === 'map') { here = { page: 'all', id: here.id }; draw(); }
     history.replaceState(null, '', link(here.page, here.id));
     el.list.focus();
     return;
@@ -90,7 +105,8 @@ function route() {
   } else if (newBoard && here.page === before.page) {
     // Closed: go back to the row it came from.
     if (small.matches) scrollTo(0, listScroll);
-    $(`[data-key="${CSS.escape(before.id)}"]`, el.list)?.focus({ preventScroll: true });
+    if (here.page === 'map') map?.focus();
+    else $(`[data-key="${CSS.escape(before.id)}"]`, el.list)?.focus({ preventScroll: true });
   }
   byKeyboard = false;
 }
@@ -101,6 +117,7 @@ const markOf = (b) => JSON.stringify([b.state, b.state_why, b.reports, b.notice_
 
 async function refresh() {
   const mine = ++newest;
+  readWind();
   el.again.setAttribute('aria-busy', 'true');
   try {
     const next = await api('/boards');
@@ -118,6 +135,15 @@ async function refresh() {
   if (problem) return;
   const open = boards.find((b) => b.id === here.id);
   if (here.id && (!open || mark.get(here.id) !== markOf(open))) readBoard(here.id);
+}
+
+/** The wind has its own request, so the boards still show when it fails. */
+async function readWind() {
+  try {
+    air = await api('/wind');
+    airProblem = '';
+  } catch (e) { airProblem = e.message; }
+  draw();
 }
 
 async function readBoard(id) {
@@ -140,7 +166,7 @@ const idCell = (b) => html`<a class="id" href="${link(here.page, b.id)}" data-ke
 const streetCell = (b) => (b.street ? html`${b.street}<span class="sub">${b.zone_name}</span>`
   : html`${b.zone_name}<span class="sub">Street not recorded</span>`);
 const waits = (b) => (hasNotice(b) ? `Notice sent, ${left(b).toLowerCase()}` : b.job ? `Technician asked ${ago(b.job.at)}` : '');
-const whyCell = (b) => html`${why(b)}${waits(b) && html`<span class="sub">${waits(b)}</span>`}`;
+const whyCell = (b) => html`${reason(b)}${atRisk(b) && stateNeeds(b) && html`<span class="sub">${why(b)}</span>`}${waits(b) && html`<span class="sub">${waits(b)}</span>`}`;
 const ago = (iso) => { const t = when(iso); return t === 'Just now' ? 'just now' : /ago$/.test(t) ? t : `on ${t}`; };
 const left = (b) => {
   const n = daysLeft(b);
@@ -153,7 +179,10 @@ function news(b) {
   const who = last.who === 'Citizen' ? 'Citizen report' : last.who.split(' ')[0]; // names are in the panel
   return html`<span class="num">${when(last.at)}</span><span class="sub">${who}</span>`;
 }
-const stateCell = (b) => html`${stateTag(b.state)}${here.page === 'today' && html`<span class="sub tuck">${why(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`}`;
+const stateCell = (b) => (here.page !== 'today' ? stateTag(b.state)
+  : html`${atRisk(b) && stateTag('wind_risk')}${(stateNeeds(b) || !atRisk(b)) && stateTag(b.state)}<span class="sub tuck">${reason(b)}</span>${waits(b) && html`<span class="sub tuck">${waits(b)}</span>`}`);
+/** The wind comes first when it is what puts the board on the list. */
+const reason = (b) => (atRisk(b) ? windWhy(b) : why(b));
 
 const dueCell = (b) => {
   const n = daysLeft(b);
@@ -191,12 +220,12 @@ function table(rows, names, sorted = false) {
 const empty = (picture, title, text, button = '') =>
   html`<div class="empty">${raw(icon(picture, 32))}<h2>${title}</h2><p>${text}</p>${button}</div>`;
 
-/** Loose parts first, then the riskiest state, then the most reports. */
+/** At risk in the wind first, then loose parts, then the riskiest state, then the most reports. */
 function forToday() {
-  const rank = (b) => [b.urgent ? 0 : 1, RISK.indexOf(b.state) + (b.state === 'needs_technician' && b.job ? 1 : 0), -b.reports];
+  const rank = (b) => [atRisk(b) ? 0 : 1, b.urgent ? 0 : 1, RISK.indexOf(b.state) + (b.state === 'needs_technician' && b.job ? 1 : 0), -b.reports];
   return boards.filter(needsOfficer).sort((a, b) => {
     const [x, y] = [rank(a), rank(b)];
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || natural(a.id, b.id);
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3] || natural(a.id, b.id);
   });
 }
 
@@ -208,8 +237,8 @@ const views = {
     const ready = rows.length - noticed - asked;
     const parts = [ready && `${ready} ready for a decision`, asked && `${asked} waiting for a technician`,
       noticed && `${noticed} waiting for an owner to reply`].filter(Boolean);
-    const counts = NEEDS_OFFICER.map((s) => [s, rows.filter((b) => b.state === s).length]).filter(([s, n]) => n || s === look.only);
-    const shown = look.only ? rows.filter((b) => b.state === look.only) : rows;
+    const counts = GROUPS.map((s) => [s, rows.filter((b) => inGroup(b, s)).length]).filter(([s, n]) => n || s === look.only);
+    const shown = look.only ? rows.filter((b) => inGroup(b, look.only)) : rows;
     return {
       title: rows.length ? `${many(rows.length, 'board needs', 'boards need')} you today` : 'Nothing needs you today',
       sub: parts.length ? `${parts.join(', ')}.` : '',
@@ -268,11 +297,19 @@ const views = {
 /* Drawing */
 
 function draw() {
+  const onMap = here.page === 'map';
+  el.desk.classList.toggle('on-map', onMap);
+  el.map.hidden = !onMap;
+  for (const part of ['list', 'chips']) el[part].hidden = onMap;
   drawNav();
+  drawBanner();
   drawFresh();
   el.tools.hidden = here.page !== 'all' || !boards;
   const name = pages[here.page][0];
-  if (boards) {
+  if (onMap) {
+    paint(el.title, html`<h1>Map of boards</h1>`);
+    el.foot.hidden = true;
+  } else if (boards) {
     const view = views[here.page]();
     paint(el.title, html`<h1>${view.title}</h1>${view.sub && html`<p class="soft">${view.sub}</p>`}`);
     paint(el.chips, view.chips ?? '');
@@ -288,12 +325,102 @@ function draw() {
       : html`<p class="sr">Loading boards</p><div class="stack" style="--gap:8px" aria-hidden="true">${Array(7).fill(html`<div class="bone" style="--h:62px"></div>`)}</div>`);
   }
   drawPanel();
-  document.title = `${here.id ?? name}, Chennai billboards`;
+  if (onMap) drawMap();
+  const risk = air?.at_risk ? `(${practising() ? 'Practice, ' : ''}${air.at_risk} at risk) ` : '';
+  document.title = `${risk}${here.id ?? name}, Chennai billboards`;
+}
+
+/* Wind alerts */
+
+function drawBanner() {
+  const markup = wind.banner(air);
+  el.banner.hidden = !markup;
+  el.banner.classList.toggle('practice', practising());
+  paint(el.banner, markup);
+  // Speak once when an alert starts, not every time the numbers move.
+  const alert = air?.at_risk ? `${air.mode} ${air.storm}` : '';
+  if (alert !== alarmed) { alarmed = alert; el.alarm.textContent = alert ? wind.spoken(air) : ''; }
+}
+
+async function practise(storm) {
+  air = await api('/wind/practice', { body: { storm } });
+  airProblem = '';
+  draw();
+}
+
+function askStorm() {
+  el.ask.innerHTML = wind.storms(air);
+  el.ask.showModal();
+  $('input:checked', el.ask).focus();
+  $('form', el.ask).addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wrong = $('.error', el.ask);
+    wrong.textContent = '';
+    await busy($('[type=submit]', el.ask), 'Starting', async () => {
+      try {
+        await practise($('input:checked', el.ask).value);
+        el.ask.close();
+      } catch (e) { wrong.textContent = e.message; }
+    });
+  });
+}
+
+/* The map. It is loaded the first time it is needed, and then kept while other pages are open. */
+
+let map = null;
+let mapState = '';             // '', loading, ready or failed
+let wanted = null;             // boards to show as soon as the map is ready
+
+function drawMap() {
+  const open = windOpen ?? !(small.matches || (here.id && innerWidth < 1600));
+  paint(el.wind, wind.card(air, { open, problem: airProblem }));
+  el.wind.classList.toggle('shut', !open);
+  const note = !boards && problem ? empty('offline', 'We could not load the boards', problem, html`<button class="btn small" type="button" data-again>Try again</button>`)
+    : mapState === 'failed' ? empty('map', 'The map cannot be shown on this device', 'Everything else works. The list has every board.', html`<a class="btn small" href="#all">See all boards</a>`)
+      : '';
+  el['map-note'].hidden = !note;
+  paint(el['map-note'], note);
+  el.key.hidden = !boards || Boolean(note);
+  if (!boards) return;
+  drawKey();
+  const now = { boards: boards.filter((b) => b.state !== 'removed' || b.id === here.id), risks: air?.risks, openId: here.id };
+  if (map) { map.set(now); map.retry(); return; }
+  if (mapState) return;
+  mapState = 'loading';
+  import('./map.js').then(({ makeMap }) => makeMap(el['map-box'], { ...now, open: openFromMap, room: roomOnMap }))
+    .then((made) => { map = made; mapState = 'ready'; if (wanted) map.show(wanted); }, () => { mapState = 'failed'; el['map-box'].replaceChildren(); })
+    .then(draw);
+}
+
+function drawKey() {
+  const groups = ['wind_risk', ...RISK.filter((s) => s !== 'wind_risk' && s !== 'removed')];
+  const counts = groups.map((s) => [s, boards.filter((b) => (s === 'wind_risk' ? atRisk(b) : b.state === s && !atRisk(b))).length]);
+  paint(el.key, html`${counts.filter(([, n]) => n).map(([s, n]) => html`<li>${raw(stateIcon(s, 18))}${STATES[s]} <b class="num">${n}</b></li>`)}
+    ${boards.some((b) => b.sample) && html`<li class="soft">Sample records</li>`}`);
+}
+
+function openFromMap(id, keyboard = false) {
+  byKeyboard = keyboard;
+  location.hash = link('map', id);
+}
+
+/** How much of each edge of the map is covered by what lies on it. */
+function roomOnMap() {
+  if (el.map.clientWidth < 700) return { left: 20, right: 64, top: el.wind.offsetHeight + 24, bottom: 84 };
+  return { left: el.wind.offsetWidth + 36, right: 76, top: 20, bottom: el.key.offsetHeight + 52 };
+}
+
+function showAtRisk() {
+  const ids = boards.filter(atRisk).map((b) => b.id);
+  const go = () => { if (map) map.show(ids); else wanted = ids; };
+  if (here.page === 'map' && !here.id) { go(); return; }
+  location.hash = link('map');
+  addEventListener('hashchange', () => requestAnimationFrame(() => { map?.resize(); go(); }), { once: true });
 }
 
 function drawNav() {
   const count = boards && {
-    today: boards.filter(needsOfficer).length, all: boards.length,
+    map: '', today: boards.filter(needsOfficer).length, all: boards.length,
     technicians: boards.filter((b) => b.job).length, notices: boards.filter(hasNotice).length,
   };
   paint(el.nav, Object.entries(pages).map(([key, [name, picture]]) => html`
@@ -320,7 +447,7 @@ function drawFilters() {
 
 /* The open board. Each part repaints by itself, so a refresh never disturbs the rest. */
 
-const PARTS = ['top', 'summary', 'photo', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
+const PARTS = ['top', 'risk', 'summary', 'photo', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
 
 function drawPanel() {
   el.panel.hidden = !here.id;
@@ -337,11 +464,15 @@ function drawPanel() {
   };
   const listed = boards?.find((x) => x.id === here.id);
   const b = full.get(here.id);
+  const risk = gust(here);
+  const told = risk?.level === 'at_risk' ? 'at_risk' : risk?.level === 'watch' ? 'watch' : '';
   part('top', html`<a class="btn plain panel-back" href="${link(here.page)}">${raw(icon('back', 20))}Back</a>
     <h2 id="panel-title" tabindex="-1">${here.id}</h2>
     <a class="icon-btn panel-x" href="${link(here.page)}" aria-label="Close this board" title="Close">${raw(icon('close', 22))}</a>`, 'panel-top');
+  part('risk', told && html`${raw(icon('wind', 24))}<div><p class="strong">${practising() ? 'Practice. ' : ''}${told === 'at_risk' ? 'At risk in this wind' : 'Watch this board'}</p>
+    <p>${risk.why}. The peak is ${wind.momentOf(risk.at) === 'now' ? '' : 'at '}${wind.momentOf(risk.at)}.</p></div>`, `wind-says ${told}`);
   if (!b) {
-    for (const name of PARTS.slice(2)) part(name, '');
+    for (const name of PARTS.slice(3)) part(name, '');
     part('summary', panelError
       ? html`<p class="why">We could not open this board</p><p>${panelError}</p><div class="row"><button class="btn small" type="button" data-read>Try again</button><a class="btn plain" href="${link(here.page)}">Back to the list</a></div>`
       : html`${listed && stateTag(listed.state)}<p class="sr">Loading</p><div class="bone" style="--h:28px;width:70%"></div><div class="bone" style="--h:220px"></div><div class="bone" style="--h:140px"></div>`, 'part first');
@@ -351,7 +482,7 @@ function drawPanel() {
   part('photo', b.photo && html`<button class="shot" type="button" data-photo="${b.photo}" data-key="photo"><img src="${photoUrl(b.photo)}" alt="Latest photo of board ${b.id}" width="640"><span>See the whole photo</span></button>`, 'part joined');
   part('size', sizes(b));
   part('fee', fee(b));
-  part('wind', wind(b));
+  part('wind', strength(b));
   part('findings', findings(b));
   part('visit', visit(b));
   part('reports', reports(b));
@@ -363,7 +494,8 @@ function drawPanel() {
 function summary(b) {
   return html`${stateTag(b.state)}${why(b) !== STATES[b.state] && html`<p class="why">${why(b)}</p>`}
     <p class="soft">${b.street ? `${b.street}, ` : ''}${b.zone_name}, ward ${b.ward}</p>
-    ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}`;
+    ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}
+    <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>`;
 }
 
 /** Both outlines at the same scale, standing on the same ground. */
@@ -420,19 +552,14 @@ function sizes(b) {
     <p class="soft small">${m ? `${who}, ${ago(m.at)}.` : 'Nobody has measured this board yet.'}${m && !c ? ' There is no licence to compare with.' : ''}</p>`;
 }
 
-function wind(b) {
+function strength(b) {
   const c = b.certificate;
-  if (!c) return '';
-  const m = b.measured;
-  const query = new URLSearchParams({ w: m?.width_m.value ?? c.width_m, h: m?.height_m.value ?? c.height_m, c: m?.clear_m.value ?? c.clear_m });
-  if (b.road_width_m) query.set('road', b.road_width_m);
-  const url = `/simulation/?${query}&cert=${[c.width_m, c.height_m, c.clear_m, c.design_wind_kmh].join(',')}`;
+  if (!c || !b.failure_wind_kmh) return '';
   return html`<h3>Wind</h3>
-    ${b.failure_wind_kmh && html`<div class="facts">
+    <div class="facts">
       <div><span class="big-num num">${b.failure_wind_kmh} <small>km/h</small></span><span class="label">Expected failure wind</span></div>
       <div><span class="big-num num">${c.design_wind_kmh} <small>km/h</small></span><span class="label">On its stability certificate</span></div></div>
-    <p class="soft small">An estimate from the ${m ? 'measured' : 'licensed'} size, to help decide what to inspect first. It does not replace an engineer.${b.fall_depth_m ? ` If the board fell forward it could reach about ${Math.ceil(b.fall_depth_m)} m.` : ''}</p>`}
-    <div><a class="btn small" href="${url}">${raw(icon('wind', 20))}Open in the wind tunnel</a></div>`;
+    <p class="soft small">An estimate from the ${b.measured ? 'measured' : 'licensed'} size, to help decide what to inspect first. It does not replace an engineer.${b.fall_depth_m ? ` If the board fell forward it could reach about ${Math.ceil(b.fall_depth_m)} m.` : ''}</p>`;
 }
 
 const fee = (b) => b.fee_lost_rs > 0 && html`<h3>Licence fee lost</h3>
@@ -523,7 +650,8 @@ const ACTIONS = {
 
 /** The one thing to do next, then the real alternatives. */
 function choices(b) {
-  const open = needsOfficer(b);
+  const open = stateNeeds(b);
+  if (atRisk(b) && !practising() && !b.job && !open) return { main: 'send_technician', others: [] }; // before the wind arrives
   if (b.state === 'removed' || b.state === 'closed') return { others: ['send_technician'] };
   if (b.job) return { others: [open && !b.notice_at && b.state !== 'needs_technician' && 'notice_sent', b.notice_at && 'removed', 'no_action'] };
   if (b.notice_at) return { main: open ? 'removed' : 'no_action', others: ['send_technician', open && 'no_action'] };
@@ -605,6 +733,10 @@ document.addEventListener('click', (event) => {
     keep();
     el.q.focus();
   } else if (hit('again')) busy(hit('again'), 'Trying', refresh);
+  else if (hit('show')) showAtRisk();
+  else if ((on = hit('end'))) busy(on, 'Ending', () => practise(null)).catch((e) => toast(e.message));
+  else if (hit('practise')) askStorm();
+  else if (hit('wind')) { windOpen = hit('wind').getAttribute('aria-expanded') !== 'true'; draw(); }
   else if (hit('read')) busy(hit('read'), 'Trying', () => readBoard(here.id));
   else if (event.target.closest('.id')) byKeyboard = event.detail === 0;
   else if ((on = event.target.closest('#list tbody tr')) && !String(getSelection())) $('.id', on).click();

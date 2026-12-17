@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Today, Chennai billboards</title>
+<title>Map, Chennai billboards</title>
 <link rel="stylesheet" href="/shared/app.css">
 <link rel="stylesheet" href="app.css">
 <script type="module" src="app.js"></script>
@@ -17,8 +17,17 @@
     <nav id="nav" aria-label="Pages"></nav>
   </header>
 
+  <section class="banner" id="banner" aria-label="Wind alert" hidden></section>
+
   <!-- Each part of the main column is its own section, so more can be added between them. -->
   <main id="main">
+    <section class="map" id="map" aria-label="Map of Chennai" hidden>
+      <div class="map-box" id="map-box"></div>
+      <div class="map-note" id="map-note" hidden></div>
+      <div class="wind" id="wind"></div>
+      <ul class="key" id="key" aria-label="Boards by state"></ul>
+    </section>
+
     <div class="head">
       <div class="head-words" id="title"></div>
       <div class="fresh">
@@ -49,5 +58,6 @@
 <dialog id="ask" aria-labelledby="ask-title"></dialog>
 <dialog id="photo" aria-label="Photo of the board"></dialog>
 <div class="sr" id="say" role="status"></div>
+<div class="sr" id="alarm" role="alert"></div>
 </body>
 </html>
