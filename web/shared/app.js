@@ -35,7 +35,9 @@ export async function api(path, { body, method = body ? 'POST' : 'GET' } = {}) {
   const data = await reply.json().catch(() => null);
   if (!reply.ok) {
     const plain = typeof data?.detail === 'string' ? `${data.detail.replace(/\.$/, '')}.` : null;
-    throw new Error(plain ?? 'Something went wrong on our side. Try again in a minute.');
+    const error = new Error(plain ?? 'Something went wrong on our side. Try again in a minute.');
+    error.status = reply.status;
+    throw error;
   }
   return data;
 }
@@ -55,7 +57,7 @@ export async function busy(button, words, task) {
 export const STATES = {
   breaks_rule: 'Breaks a rule', needs_technician: 'Needs a technician', wind_risk: 'Wind risk',
   not_registered: 'Not registered', trees: 'Trees disturbed', ok: 'No problem found',
-  unknown: 'Not checked', removed: 'Taken down',
+  unknown: 'Not checked', removed: 'Taken down', closed: 'Closed',
 };
 export const stateTag = (state, words = STATES[state]) =>
   html`<span class="state" style="--c:var(--${state})">${raw(stateIcon(state))}<span>${words}</span></span>`;
@@ -83,6 +85,8 @@ export function toast(text) {
   $('.toast')?.remove();
   const box = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
   box.setAttribute('role', 'status');
+  // Sit just above the buttons at the bottom, however many there are.
+  box.style.bottom = `${($('.actions')?.offsetHeight ?? 8) + 16}px`;
   document.body.append(box);
   setTimeout(() => box.remove(), 4500);
 }

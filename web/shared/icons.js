@@ -39,6 +39,7 @@ const STATE = {
   trees: '<path d="M3 17C2 8 8 3 18 2c0 10-5 15-12 13" fill="currentColor"/><path d="M3 18L11 9" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
   ok: '<circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.2l2.9 2.9 5.6-6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   unknown: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6.5 10h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  closed: '<rect x="2" y="2" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6 10.2l2.8 2.8L14 7.4" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   removed: '<rect x="2" y="2" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6 10h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
 };
 
