@@ -324,6 +324,9 @@ function draw() {
     if (view.found !== undefined && view.found !== draw.found) { draw.found = view.found; el.say.textContent = view.found; }
     drawFilters();
     el.foot.hidden = !boards.some((b) => b.sample);
+    el.foot.textContent = boards.every((b) => b.sample)
+      ? 'All billboard pins are simulated. Street locations are real.'
+      : 'Pins marked as samples are simulated. Other reports still need site checks.';
   } else {
     paint(el.title, html`<h1>${name}</h1>`);
     paint(el.list, problem
@@ -516,6 +519,7 @@ function drawPanel() {
 
 function summary(b) {
   return html`${stateTag(b.state)}${why(b) !== STATES[b.state] && html`<p class="why">${why(b)}</p>`}
+    ${b.sample && html`<p class="note">Sample billboard on a real street. Its presence here is unverified.</p>`}
     <p class="soft">${b.street ? `${b.street}, ` : ''}${b.zone_name}, ward ${b.ward}</p>
     ${b.urgent && html`<p class="note strong">Keep people away until this board has been checked.</p>`}
     <a class="btn small" href="/simulation/?board=${encodeURIComponent(b.id)}" data-key="simulate">${raw(icon('wind', 20))}Simulate this street</a>`;

@@ -232,6 +232,21 @@ def job_for(client, **check):
     return client.get("/api/jobs").json()[0]["id"]
 
 
+def test_simulation_uses_observed_supports_only_for_this_board(client):
+    job = job_for(client)
+    path = f"/api/jobs/{job}/visit"
+    structure = {"frame": "pole", "facing": 0, "mass_kg": 1800}
+    for invalid in ({"facing": 360}, {"facing": -1}, {"frame": "wall"}, {"mass_kg": 0}, {"mass_kg": True}):
+        response = client.post(path, json={"technician": "Priya", "structure": structure | invalid})
+        assert response.status_code == 422
+    board = client.post(path, json={"technician": "Priya", "structure": structure}).json()
+    survey = client.get(f"/api/boards/{board['id']}").json()["structure"]
+    assert survey.pop("at")
+    assert survey == structure
+    assert client.get("/api/boards/KOD%200057").json()["structure"] is None
+    assert board["state"] == "needs_technician"
+
+
 def test_answers_count_even_when_the_board_was_not_measured(client):
     board = client.post(f"/api/jobs/{job_for(client)}/visit",
                         json={"technician": "Kumar", "facts": {"covers_traffic_sign": True}}).json()

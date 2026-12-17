@@ -82,8 +82,16 @@ class CheckResult(BaseModel):
     findings: list[Finding]
 
 
+class Structure(BaseModel):
+    """Ground mounted supports observed on site. Never a strength rating."""
+    frame: Literal["pole", "twin", "truss"]
+    facing: int = Field(strict=True, ge=0, lt=360)
+    mass_kg: int | None = Field(default=None, strict=True, ge=10, le=100000)
+
+
 class VisitRequest(BaseModel):
     technician: str = Field(min_length=1, max_length=80)
+    structure: Structure | None = None
     photo_id: str | None = None
     points: MeasureRequest | None = None
     problems: list[Problem] = []
@@ -558,7 +566,9 @@ def details(store: Store, board_id: str) -> dict:
     fails = failure_wind_of(store, board)
     visits = store.visits(board_id)
     inspection = next((v for v in visits if not v["data"].get("tree_only")), None)
+    survey = next((v for v in visits if v["data"].get("structure")), None)
     return board | notice_info(board) | {
+        "structure": survey["data"]["structure"] | {"at": survey["at"]} if survey else None,
         "reference": store.reference(board_id), "removals": store.removals(board_id),
         "tree_review": store.tree_review(board_id),
         "urgent": is_urgent(store, board), "measured": size, "failure_wind_kmh": round(fails) if fails else None,

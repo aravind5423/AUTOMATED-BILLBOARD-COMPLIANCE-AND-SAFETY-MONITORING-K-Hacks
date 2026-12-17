@@ -7,6 +7,7 @@ import {
   toast, uploadPhoto, when, whereAmI,
 } from '/shared/app.js';
 import { STEPS as POINTS, createTapper, measureRequest } from '/shared/tapper.js';
+import { FRAMES } from '/shared/structure.js';
 
 const app = $('#app');
 const i = (name, px) => raw(icon(name, px));
@@ -656,14 +657,36 @@ function boardScreen({ d, set, next, edit, frame }) {
     body: html`<div class="lead"><h1>Look at the board</h1><p class="soft">Leave a question on Not checked if you cannot tell.</p></div>
       <div class="card">${factsFor(d).map(([key, ask, hint]) => html`<fieldset class="question"><legend>${ask}</legend>
         ${hint && html`<p class="hint">${hint}</p>`}
-        <div class="three">${ANSWERS.map(([id, label, value]) => html`<label class="${id === 'skip' && 'unsure'}"><input type="radio" name="${key}" value="${id}" ${(facts[key] ?? null) === value && 'checked'}>${label}</label>`)}</div></fieldset>`)}</div>`,
+        <div class="three">${ANSWERS.map(([id, label, value]) => html`<label class="${id === 'skip' && 'unsure'}"><input type="radio" name="${key}" value="${id}" ${(facts[key] ?? null) === value && 'checked'}>${label}</label>`)}</div></fieldset>`)}</div>
+      <section class="card stack">
+        <h2>Structure for simulation</h2>
+        <p class="hint">Optional. Record a ground mounted board only if you know its supports and direction. Leave other mounting types unchecked.</p>
+        <label class="field">Supports<select id="frame"><option value="">Not checked</option>
+          ${Object.entries(FRAMES).map(([key, label]) => html`<option value="${key}" ${key === d.frame && 'selected'}>${label}</option>`)}</select></label>
+        <div class="stack" id="survey" ${!d.frame && 'hidden'}>
+          <label class="field">Direction the front faces in degrees
+            <input id="facing" type="number" inputmode="numeric" min="0" max="359" required value="${d.facing}"></label>
+          <p class="hint">Clockwise from true north. North is 0 and east is 90.</p>
+          <label class="field">Total mass above ground in kg
+            <input id="mass" type="number" inputmode="numeric" min="10" max="100000" value="${d.mass}"></label>
+          <p class="hint">Include the frame. Leave blank unless the drawings specify the mass.</p>
+        </div>
+      </section>`,
     actions: html`<button class="btn main" id="on">${edit ? 'Save the answers' : 'Continue'}</button>`,
   });
   for (const input of $$('.three input')) input.addEventListener('change', () => {
     facts[input.name] = ANSWERS.find(([id]) => id === input.value)[2];
     set({ facts });
   });
-  $('#on').addEventListener('click', () => next());
+  $('#frame').onchange = (e) => {
+    $('#survey').hidden = !e.target.value;
+    set({ frame: e.target.value });
+  };
+  for (const key of ['facing', 'mass']) $(`#${key}`).oninput = (e) => set({ [key]: e.target.value });
+  $('#on').addEventListener('click', () => {
+    if ($('#frame').value && (!$('#facing').reportValidity() || !$('#mass').reportValidity())) return;
+    next();
+  });
 }
 
 const SITES = [
@@ -740,6 +763,7 @@ function visitBody(d) {
   const far = lengthFrom(d.distance), sized = d.photo && !d.noSize && allPoints(d) && far;
   return {
     technician: saved.get('name'), photo_id: d.photo?.id ?? null,
+    structure: d.frame ? { frame: d.frame, facing: Number(d.facing), mass_kg: d.mass ? Number(d.mass) : null } : null,
     green_permit: d.green_permit ?? 'unknown', storm_damage: Boolean(d.storm_damage),
     points: sized ? measureRequest(d.photo, d.points, 'ground_distance', far) : null,
     problems: d.problems, facts: Object.fromEntries(factsFor(d).map(([key]) => [key, d.facts[key] ?? null])),
@@ -759,7 +783,8 @@ function reviewScreen({ id, d, frame }) {
       ${d.photo && part('Size', body.points ? 'distance' : 'corners', !body.points ? html`<p class="soft">Not measured</p>` : html`<dl class="lines">
         ${m ? html`${line('Width', metres(m.width_m.value))}${line('Height', metres(m.height_m.value))}${line('Gap below', metres(m.clear_m.value))}` : line('Size', 'Worked out when sent')}
         ${line('Distance to the pole', metres(body.points.metres))}</dl>`)}
-      ${part('The board', 'board', html`<dl class="lines">${factsFor(d).map(([key, ask]) => line(ask, ANSWERS.find(([, , v]) => v === body.facts[key])[1]))}</dl>`)}
+      ${part('The board', 'board', html`<dl class="lines">${factsFor(d).map(([key, ask]) => line(ask, ANSWERS.find(([, , v]) => v === body.facts[key])[1]))}
+        ${body.structure && html`${line('Supports', FRAMES[d.frame])}${line('Facing', `${d.facing}°`)}${line('Mass', d.mass ? `${d.mass} kg` : 'Unknown')}`}</dl>`)}
       ${part('Place', 'place', html`<dl class="lines">${line('Stands on', siteName(d.site) ?? 'Not answered')}${line('Road width', body.road_width_m ? metres(body.road_width_m) : 'Not measured')}</dl>`)}
       ${part('Damage', 'damage', html`${d.problems.length ? html`<ul class="why">${PROBLEMS.filter(([k]) => d.problems.includes(k)).map(([, label]) => html`<li>${i('alert', 22)}<span>${label}</span></li>`)}</ul>` : html`<p>None marked</p>`}
         ${body.notes && html`<p class="soft" style="margin-top:14px">Notes</p><p class="words">${body.notes}</p>`}`)}
