@@ -266,6 +266,13 @@ def create_app(data: Path | None = None) -> FastAPI:
         or_404(lambda: watch.practise(r.storm), "That storm was")
         return watch.report()
 
+    @app.get("/api/boards/{board_id}/forecast")
+    def forecast(board_id: str) -> dict:
+        board = store.board(board_id)
+        if board is None:
+            raise HTTPException(404, "Board not found")
+        return watch.forecast_for(board)
+
     @app.get("/api/boards/{board_id}/street")
     def street(board_id: str) -> dict:
         """The real surroundings of a board, for the simulation."""

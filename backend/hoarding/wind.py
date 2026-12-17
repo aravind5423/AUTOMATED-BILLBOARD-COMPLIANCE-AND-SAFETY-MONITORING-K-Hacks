@@ -47,7 +47,7 @@ def fetch(cells: list[tuple[float, float]]) -> dict[tuple, list[dict]]:
     """Hourly gusts for each cell. Raises httpx.HTTPError or ValueError if there is no answer."""
     reply = httpx.get(FORECAST, timeout=20, params={
         "latitude": ",".join(str(c[0]) for c in cells), "longitude": ",".join(str(c[1]) for c in cells),
-        "hourly": "wind_gusts_10m,wind_direction_10m", "forecast_hours": AHEAD_H,
+        "hourly": "wind_gusts_10m,wind_direction_10m,precipitation", "forecast_hours": AHEAD_H,
         "wind_speed_unit": "kmh", "timezone": "Asia/Kolkata"})
     reply.raise_for_status()
     return read(reply.json(), cells)
@@ -60,8 +60,11 @@ def read(body, cells) -> dict[tuple, list[dict]]:
     out = {}
     for c, place in zip(cells, places):
         h = place["hourly"]
-        out[c] = [{"at": f"{at}:00+05:30", "gust": gust, "from": way}
-                  for at, gust, way in zip(h["time"], h["wind_gusts_10m"], h["wind_direction_10m"]) if gust is not None]
+        wet = h.get("precipitation", [])
+        out[c] = [{"at": f"{at}:00+05:30", "gust": gust, "from": way,
+                   "precipitation_mm": wet[i] if i < len(wet) else None}
+                  for i, (at, gust, way) in enumerate(zip(h["time"], h["wind_gusts_10m"], h["wind_direction_10m"]))
+                  if gust is not None]
     return out
 
 
@@ -153,6 +156,10 @@ class Watch:
             return storm_hours(STORMS[storm]["gust"])
         since = (datetime.now(IST) - timedelta(hours=1)).isoformat()
         return [h for h in self.hours.get(cell(board["lat"], board["lon"]), []) if h["at"] > since]
+
+    def forecast_for(self, board: dict) -> dict:
+        """Return only the selected cell's cached forecast, even during a practice storm."""
+        return {"hours": self._coming(board, None), "updated_at": self.updated_at, "problem": self.problem}
 
     def _risks(self, storm: str | None) -> dict[str, dict]:
         out = {}

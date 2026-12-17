@@ -40,9 +40,23 @@ def test_reads_the_real_shape_of_the_forecast():
     place = {"hourly": {"time": ["2026-12-17T13:00", "2026-12-17T14:00"], "wind_gusts_10m": [33.5, None], "wind_direction_10m": [61, 61]}}
     cells = [(13.0, 80.2), (12.9, 80.2)]
     out = read([place, place], cells)
-    assert out[cells[0]] == [{"at": "2026-12-17T13:00:00+05:30", "gust": 33.5, "from": 61}]
+    assert out[cells[0]] == [{"at": "2026-12-17T13:00:00+05:30", "gust": 33.5, "from": 61, "precipitation_mm": None}]
+    place["hourly"]["precipitation"] = [2.3, 0]
+    assert read(place, cells[:1])[cells[0]][0]["precipitation_mm"] == 2.3
     with pytest.raises(ValueError):
         read([place], cells)
+
+
+def test_simulation_forecast_is_local_and_never_practice(store):
+    watch = Watch(store, forecast(42))
+    board = store.board("KOD 0057")
+    assert watch.forecast_for(board)["hours"] == []
+    watch.update()
+    watch.practise("severe")
+    local = cell(board["lat"], board["lon"])
+    watch.hours[local][0].update({"gust": 30, "from": 0, "precipitation_mm": 5})
+    assert watch.forecast_for(board)["hours"] == watch.hours[local]
+    assert watch.report()["peak"]["gust"] == 160
 
 
 def test_alerts_begin_and_end_by_themselves(store):
