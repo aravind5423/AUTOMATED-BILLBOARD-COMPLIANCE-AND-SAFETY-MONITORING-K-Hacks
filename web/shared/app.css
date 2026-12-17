@@ -28,21 +28,31 @@ svg{display:block;flex:none}
 
 /* Buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 24px;border:2px solid var(--ink);border-radius:var(--round);background:var(--card);font-weight:600;font-size:18px;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color .12s}
-.btn:hover{background:var(--shade)} .btn:active{transform:translateY(1px)}
+.btn:active{transform:translateY(1px)}
 .btn.main{background:var(--orange);border-color:transparent;box-shadow:inset 0 -2px 0 var(--orange-edge),0 1px 2px #4a372033}
-.btn.main:hover{background:var(--orange-down)} .btn.main:active{box-shadow:inset 0 0 0 var(--orange-edge)}
+.btn.main:active{box-shadow:inset 0 0 0 var(--orange-edge)}
 .btn.plain{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:4px;min-height:48px;font-size:17px;padding:8px 12px}
-.btn.plain:hover{background:var(--shade)}
+
 .btn.small{min-height:48px;padding:8px 18px;font-size:17px}
 .btn[aria-busy=true]{cursor:progress;opacity:.75}
 .icon-btn{display:inline-grid;place-items:center;width:48px;height:48px;border:0;border-radius:var(--round);background:none;cursor:pointer;touch-action:manipulation}
-.icon-btn:hover{background:var(--shade)}
+
 
 /* Surfaces */
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px}
-a.card,button.card{display:block;width:100%;text-align:left;text-decoration:none;cursor:pointer} a.card:hover,button.card:hover{border-color:var(--soft)}
+a.card,button.card{display:block;width:100%;text-align:left;text-decoration:none;cursor:pointer} 
 .note{background:var(--shade);border-radius:var(--round);padding:14px 16px}
 .danger{background:var(--breaks_rule);color:#fff;border-radius:14px;padding:18px} .danger a{color:#fff}
+
+/* Touch screens keep hover after a tap, so it is only for a mouse */
+@media (hover:hover){
+  .btn:hover{background:var(--shade)}
+  .btn.main:hover{background:var(--orange-down)}
+  .btn.plain:hover{background:var(--shade)}
+  .icon-btn:hover{background:var(--shade)}
+  a.card:hover,button.card:hover{border-color:var(--soft)}
+  .choice:hover{border-color:var(--soft)}
+}
 
 /* State: always a shape and words, never colour alone */
 .state{display:inline-flex;align-items:center;gap:8px;font-weight:600;line-height:1.25;color:var(--c)}
@@ -50,14 +60,15 @@ a.card,button.card{display:block;width:100%;text-align:left;text-decoration:none
 .state-row h3{font-stretch:100%;font-weight:600}
 
 /* Forms */
-.field{display:flex;flex-direction:column;gap:6px;border:0;margin:0;padding:0} .field>label,.field>legend,.label{font-weight:600;padding:0}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0;border-radius:var(--round)}
+.field{display:flex;flex-direction:column;gap:6px;border:0;margin:0;padding:0} .field>label:not(.choice),.field>legend,.label{font-weight:600;padding:0}
 .hint{font-size:15px;color:var(--soft);line-height:1.4}
 input[type=text],input[type=search],input[type=tel],input[type=number],select,textarea{width:100%;min-height:52px;padding:10px 14px;border:2px solid var(--soft);border-radius:var(--round);background:var(--card)}
 textarea{min-height:104px;resize:vertical}
 .unit{position:relative} .unit input{padding-right:52px} .unit span{position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none}
 .error{color:var(--breaks_rule);font-weight:600;display:flex;gap:8px;align-items:flex-start} .error:empty{display:none}
 .choice{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 16px;background:var(--card);border:2px solid var(--line);border-radius:var(--round);cursor:pointer;touch-action:manipulation}
-.choice:hover{border-color:var(--soft)} .choice:has(input:checked){border-color:var(--ink);background:var(--shade)} .choice:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+.choice:has(input:checked){border-color:var(--ink);background:var(--shade)} .choice:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
 .choice input{appearance:none;width:26px;height:26px;margin:0;flex:none;border:2px solid var(--soft);border-radius:7px;background:var(--card);display:grid;place-items:center;outline:0}
 .choice input[type=radio]{border-radius:50%}
 .choice input:checked{background:var(--ink);border-color:var(--ink)} .choice input:checked::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
