@@ -5,6 +5,7 @@ add a line to the change log at the end.
 
 **Contents:** [What we are building](#what-we-are-building) ·
 [Interfaces](#the-three-interfaces) · [Chennai only](#chennai-only) ·
+[Design rules](#design-rules) ·
 [How the key parts work](#how-the-key-parts-work) · [Order of work](#order-of-work) ·
 [Source tech](#source-tech) · [Open questions](#open-questions) · [Change log](#change-log)
 
@@ -91,6 +92,25 @@ because that means guessing at religion or caste.
 * A location outside the city boundary gets "outside our area", not a result.
 * Village rules are out of scope, so the empty rural rulebook will be removed.
 * We have found no public list of registered boards. Ours are sample boards, labelled so.
+
+## Design rules
+
+User experience comes first on every interface. Citizens report and officers do routine
+maintenance here, so each screen must be quick to understand and hard to get wrong.
+
+* **Answer first.** Each screen opens with its result in plain words, then the evidence.
+* **One main action per screen.** On phones it sits at the bottom, within reach of a thumb.
+* **Built for sunlight.** Dark text on light ground, at least 4.5 to 1 contrast, text 17 px
+  for reading, buttons at least 48 px tall.
+* **A state is never colour alone.** Each has its own shape and words, and means the same thing
+  everywhere. The brand colour is never used for a state.
+* **Forgiving.** Every step can be redone. Unfinished reports are kept.
+* **Tamil and English are equals.** Every font must cover both scripts.
+* **Writing.** Short words. No hyphens and no double spaces in anything a user reads.
+* **Fonts.** Avoid the ones common in generated apps, such as Inter, Poppins, Roboto, Geist
+  and Space Grotesk.
+
+Three colour and font systems are under review. The choice is recorded here once made.
 
 ## How the key parts work
 
@@ -190,6 +210,12 @@ Known limits:
 
 ### The simulation viewer
 
+**Goal: it should feel like Apple Maps in 3D.** Buildings stand up from the ground with soft
+light and shadow. Pinch to zoom, twist to turn and drag two fingers to tilt, with smooth
+movement that settles gently. The place itself is built from OpenStreetMap. We match the feel
+with our own design and do not copy Apple's data, icons or artwork.
+
+
 Anyone at the dashboard can explore it, so the camera is a feature in its own right.
 
 * **Move freely.** Zoom from the whole 150 m area down to the board. Rotate, tilt and pan.
@@ -234,7 +260,7 @@ whole thing and fix it before going on.
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | To do |
-| 7 | `feat(corporation)`: map, queue, board page | 3, 6 | The report appears on the map | To do |
+| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | To do |
 | 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | To do |
 
 **Gate A. The core loop.** Citizen reports, technician measures, corporation decides.
@@ -244,7 +270,7 @@ whole thing and fix it before going on.
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 9 | `feat(weather)`: gusts, Vardah replay, boards at risk | 7 | Boards change colour on the map | To do |
-| 10 | `feat(locality)`: real streets and buildings, 150 m | 2, 3 | The demo street is recognisable | To do |
+| 10 | `feat(locality)`: real streets and buildings, 150 m | 2, 3, map references | The demo street is recognisable | To do |
 | 11 | `feat(flow)`: wind around them, 8 directions saved | 10 | Open ground check passes | To do |
 | 12 | `feat(viewer)`: look around, replay, fall zone | 11 | Smooth on the demo laptop | To do |
 
@@ -265,6 +291,9 @@ whole thing and fix it before going on.
 |---|---|---|---|---|
 | 17 | `test`: real boards, offline run, full rehearsal | all | Three clean runs in a row | To do |
 | 18 | `feat(permits)`: placement requests | 17 | Only if everything else is done | To do |
+
+**Map references.** Before any map or simulation work, ask for visual references and wait for
+them. The map in steps 7 and 9 and the scene in steps 10 to 12 follow them.
 
 ## Why this order
 
@@ -318,6 +347,8 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Tape or laser for technicians? | Tape. It costs little and needs no battery |
 | What does a Chennai licence number look like? | Unknown. Needs photos of real panels before step 13 |
 | Who owns which track? | Not decided |
+| Which colour and font system? | Three options shown, none chosen |
+| What should the map look like? | Waiting for references |
 
 ## Rules we keep to
 
@@ -342,3 +373,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Three interfaces, Chennai only, two gates |
 | 17 Dec 2026 | Added boards with no licence number, the street simulation and a free camera |
 | 17 Dec 2026 | Full plan recorded here, with status for each step |
+| 17 Dec 2026 | Added design rules, the Apple Maps feel and a stop for map references |
