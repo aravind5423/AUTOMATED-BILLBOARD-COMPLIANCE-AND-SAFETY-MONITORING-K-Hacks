@@ -40,11 +40,15 @@ uvicorn hoarding.server:app --reload
 The register starts with 18 made up boards and two made up requests, marked as samples. It is kept in `data/`. Delete
 that folder to start again.
 
+**The first start** downloads a 41 MB model that finds boards in photos, and keeps it in `data/models`.
+Until it is there, people mark the corners by hand. After an update, run `pip install -r requirements.txt`
+again, because new parts may need new packages.
+
 **On a real phone** the browser only shares its location over a secure link. Run
 `cloudflared tunnel --url http://localhost:8000` and open the address it prints. There is no
 sign in yet, so share that address only with your team and stop the tunnel afterwards.
 
-**Without internet** everything works except the live forecast, the street level part of the city map
+**Without internet**, once that model is in place, everything works except the live forecast, the street level part of the city map
 and the streets of boards and requests outside the sample.
 
 Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
@@ -144,7 +148,8 @@ The comparison measures visible colour. It cannot establish why greenery disappe
 |---|---|
 | `backend/hoarding/rulebooks/` | The law as data, one file per kind of board, with sources |
 | `backend/hoarding/rules.py` | Checks a billboard against a rulebook |
-| `backend/hoarding/measure.py` | Size, gap and lean from five taps on a photo |
+| `backend/hoarding/measure.py` | Size, gap and lean from five points on a photo |
+| `backend/hoarding/outline.py` | Finds the board in a photo |
 | `backend/hoarding/match.py` | Finds which registered board a photo shows |
 | `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/notice.py` | Draft PDF from a single visit or citizen check |

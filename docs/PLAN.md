@@ -33,6 +33,7 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 | Chennai's zones and wards | `backend/hoarding/chennai.py` |
 | Register of boards, reports, jobs, visits and logs | `backend/hoarding/store.py` |
 | Size, gap and lean from five taps | `backend/hoarding/measure.py` |
+| Finding the board in a photo | `backend/hoarding/outline.py`, `web/shared/outline.js` |
 | Matching a photo to a registered board | `backend/hoarding/match.py` |
 | Rule checks with clause numbers | `backend/hoarding/rules.py` |
 | Failure wind speed and fall zone | `backend/hoarding/physics.py` |
@@ -55,7 +56,8 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 
 ### Citizen, on a phone
 
-* **Check.** Take a photo, share the location, tap the four corners and the foot of the pole.
+* **Check.** Take a photo, share the location and tap the foot of the pole. The corners are found for
+  you. The phone remembers the person's height.
   * Size, against both the licence and the law. A licensed board can still break the law.
   * Place: is a board registered here, and is the site allowed?
   * Health: torn, rusted, leaning or loose.
@@ -216,6 +218,27 @@ Simulated errors for a 12 x 6 m board, with careful taps:
 A photo taken with the phone's own camera gives no tilt, so the last row is what citizens get
 from far away. Their photos can confirm only large breaches, about 15.5 m against a 12 m limit.
 Anything closer goes to a technician. Step 17 replaces these figures with real ones.
+
+### Finding the corners
+
+The person sees an outline a few seconds after the photo and only taps the foot of the pole.
+
+1. EfficientSAM, a small open source model, says which object is at each of 12 spots. Most are above
+   the middle, because the foot of the pole has to be in the photo too.
+2. We keep shapes that look like a board: four nearly square corners, 0.45 to 4.5 times as wide as tall,
+   not cut off by the photo. This drops poles, beams, sky and half boards. A logo gives way to the
+   board around it.
+3. A line is fitted along each side. Corners are where the lines cross.
+4. **Wrong board** lets the person swipe across the right one. A lamp post in front is ignored. If
+   the model still cannot see it, the swipe becomes the outline and its corners can be dragged.
+5. **Mark it by hand** brings back all five taps at any time. So does a missing model or signal.
+
+Tested once on 20 street photos from Wikimedia Commons that played no part in the tuning: 13 outlines
+needed nothing, 6 needed a corner dragged or a swipe, and 1 board was not found because the photo cut
+it off. None of these has a known size, so step 17 must check the corners on real boards.
+
+Finding the foot of the pole was tried too. It was often wrong, and the scale depends on it, so a
+person taps it. The model knows shapes, not billboards. That is why nobody can skip the outline.
 
 ### What kind of board is it?
 
@@ -460,8 +483,8 @@ If time runs short, drop from the bottom: 15, 13. Never drop a gate.
 |---|---|---|
 | Measuring | [OpenCV](https://github.com/opencv/opencv) | Apache 2.0 |
 | Lean, if phone sensors fail | [GeoCalib](https://github.com/cvg/GeoCalib) | Apache 2.0 |
-| Finding corners automatically | [SAM 3](https://github.com/facebookresearch/sam3) | Its own, download needs approval |
-| Scale with no known distance | [MoGe](https://github.com/microsoft/MoGe) | MIT |
+| Finding corners automatically | [EfficientSAM](https://github.com/yformer/EfficientSAM), as [ONNX files from labelme](https://github.com/labelmeai/efficient-sam/releases) | Apache 2.0 |
+| Running that model | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
 | Damage suggestions | [SigLIP](https://github.com/google-research/big_vision) | Apache 2.0 |
 | Licence numbers and brands | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | Apache 2.0 |
 | Matching before and after photos | [OpenCV](https://github.com/opencv/opencv), SIFT and RANSAC | Apache 2.0 |
@@ -473,6 +496,10 @@ If time runs short, drop from the bottom: 15, 13. Never drop a gate.
 | Wind forecast | [Open Meteo](https://open-meteo.com) | Free for non commercial use |
 | Building heights | [Google Open Buildings](https://sites.research.google/gr/open-buildings/temporal) | CC BY 4.0 |
 | Zones | [DataMeet](https://github.com/datameet/Municipal_Spatial_Data) | CC BY SA 2.5 India |
+
+Looked at and not used: [SAM 3](https://github.com/facebookresearch/sam3) needs a graphics card, and
+[MoGe](https://github.com/microsoft/MoGe) guesses sizes without a known distance but
+[shrinks far away things](https://metricscenes.github.io/static/pdf/MetricScenes.pdf).
 
 Do not copy code from Ultralytics YOLO (AGPL), ARTapeMeasure (GPL) or QES (GPL) unless we accept
 their sharing terms. FluidX3D limits use to research, education or personal projects, so we
@@ -540,3 +567,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | A compliant board reaches the corporation only on its first check |
 | 17 Dec 2026 | Step 18 built: requests for a new board, suggested limits for every spot and zone, simulation reports sent back with the answer |
 | 17 Dec 2026 | Simulation settings made simpler: the forecast hour, scenario time and wind degrees are gone. The compass sets the direction |
+| 17 Dec 2026 | The board is outlined automatically. Citizens and technicians tap once instead of five times, with a swipe or the old taps as a backup |
