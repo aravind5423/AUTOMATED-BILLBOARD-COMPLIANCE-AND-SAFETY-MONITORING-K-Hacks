@@ -1,6 +1,9 @@
 # Automated billboard compliance and safety monitoring
 
-Take a photo of a billboard (a "hoarding" in Indian law). Get back three answers:
+A billboard (a "hoarding" in Indian law) safety system for Chennai. Citizens check and report
+boards, technicians measure them from the ground, and the corporation decides.
+
+Every check answers three questions:
 
 1. **Is it legal?** Each finding names the exact clause of the Tamil Nadu rules.
 2. **When does it fall?** The wind speed at which its base is expected to give way.
@@ -20,8 +23,19 @@ uvicorn hoarding.server:app --reload
 
 | Open | What it is |
 |---|---|
-| http://localhost:8000 | 3D wind tunnel |
+| http://localhost:8000 | Front page with links to everything |
+| http://localhost:8000/citizen/ | Citizen app, made for a phone |
+| http://localhost:8000/technician/ | Technician app, made for a phone |
+| http://localhost:8000/corporation/ | Corporation dashboard, made for a desktop |
+| http://localhost:8000/simulation/ | 3D wind tunnel |
 | http://localhost:8000/docs | API, with a form to try each call |
+
+The register starts with 18 made up boards, marked as samples. It is kept in `data/`. Delete
+that folder to start again.
+
+**On a real phone** the browser only shares its location over a secure link. Run
+`cloudflared tunnel --url http://localhost:8000` and open the address it prints. There is no
+sign in yet, so share that address only with your team and stop the tunnel afterwards.
 
 Run the tests with `python -m pytest` from `backend`.
 
@@ -29,13 +43,17 @@ Run the tests with `python -m pytest` from `backend`.
 
 | Path | Purpose |
 |---|---|
-| `backend/hoarding/rulebooks/` | The law as data, one file per zone, with sources |
+| `backend/hoarding/rulebooks/` | The law as data, one file per kind of board, with sources |
 | `backend/hoarding/rules.py` | Checks a billboard against a rulebook |
+| `backend/hoarding/measure.py` | Size, gap and lean from five taps on a photo |
+| `backend/hoarding/match.py` | Finds which registered board a photo shows |
+| `backend/hoarding/inspect.py` | What each check, report, visit and decision does |
 | `backend/hoarding/physics.py` | Failure wind speed and fall zone |
 | `backend/hoarding/fees.py` | Licence fee lost to undeclared area |
 | `backend/hoarding/api.py` | Web API that joins them up |
-| `web/` | 3D wind tunnel |
+| `web/` | The pages. `shared/` holds the look, icons and tapping tool |
 | `docs/PLAN.md` | What we build, in what order, and who owns it |
+| `docs/DESIGN.md` | How screens look and behave, and why |
 | `docs/ARCHITECTURE.md` | How the parts fit and the data they exchange |
 
 ## Limits

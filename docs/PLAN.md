@@ -26,11 +26,18 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
 
 | Part | Where |
 |---|---|
+| Citizen app: photo, size, damage, answer, report, tracking | `web/citizen/` |
+| Shared look, icons and the photo tapping tool | `web/shared/`, with reasons in [DESIGN.md](DESIGN.md) |
+| Chennai's zones and wards | `backend/hoarding/chennai.py` |
+| Register of boards, reports, jobs, visits and logs | `backend/hoarding/store.py` |
+| Size, gap and lean from five taps | `backend/hoarding/measure.py` |
+| Matching a photo to a registered board | `backend/hoarding/match.py` |
 | Rule checks with clause numbers | `backend/hoarding/rules.py` |
 | Failure wind speed and fall zone | `backend/hoarding/physics.py` |
 | Licence fee lost on undeclared area | `backend/hoarding/fees.py` |
-| API that joins them | `backend/hoarding/api.py` |
-| 3D wind tunnel on a sample street, with the Ghatkopar replay | `web/index.html` |
+| What each check, report, visit and decision does | `backend/hoarding/inspect.py` |
+| API for the three interfaces | `backend/hoarding/api.py` |
+| 3D wind tunnel on a sample street, with the Ghatkopar replay | `web/simulation/` |
 
 ## The three interfaces
 
@@ -42,8 +49,8 @@ A map with pins is not new. What we add is measurement, wind risk, tree checks a
   * Health: torn, rusted, leaning or loose.
 * **Report.** One tap sends the result. The citizen can then follow its status.
 * If something is hanging loose, skip the check and say "Keep away and call 1913".
-* Faces and number plates are blurred before a photo is saved.
-* A limit on reports per phone discourages fakes.
+* Faces and number plates are blurred where we can find them, as soon as a check is made.
+* A limit of 20 reports an hour from one connection discourages fakes.
 
 ### Corporation, on a desktop
 
@@ -82,7 +89,7 @@ because that means guessing at religion or caste.
 | Size and site rules | Tamil Nadu Urban Local Bodies Rules, 2023, at Chennai's fee rates |
 | Highway stretches inside the city | Ministry of Road Transport and Highways circular |
 | Tree rules | Greater Chennai Corporation penalties and Green Committee permits |
-| City and zone boundaries | OpenCity, 15 zones |
+| City and zone boundaries | DataMeet ward map, 15 zones (CC BY SA 2.5 India) |
 | Roads and bus shelters | OpenCity, with OpenStreetMap filling gaps |
 | Building footprints and heights | OpenStreetMap and Google Open Buildings, cut to the city |
 | Live wind | Open Meteo at each board's position |
@@ -90,10 +97,12 @@ because that means guessing at religion or caste.
 | Design wind speed | 50 m/s (180 km/h), the Indian Standard figure for Chennai |
 
 * A location outside the city boundary gets "outside our area", not a result.
-* Village rules are out of scope, so the empty rural rulebook will be removed.
+* Village rules are out of scope.
 * We have found no public list of registered boards. Ours are sample boards, labelled so.
 
 ## Design rules
+
+The full guide, with the published guidelines behind each choice, is in [DESIGN.md](DESIGN.md).
 
 User experience comes first on every interface. Citizens report and officers do routine
 maintenance here, so each screen must be quick to understand and hard to get wrong.
@@ -105,7 +114,7 @@ maintenance here, so each screen must be quick to understand and hard to get wro
 * **A state is never colour alone.** Each has its own shape and words, and means the same thing
   everywhere. The brand colour is never used for a state.
 * **Forgiving.** Every step can be redone. Unfinished reports are kept.
-* **Tamil and English are equals.** Every font must cover both scripts.
+* **English only for the first build.** Tamil comes later, so the font family must cover both.
 * **Writing.** Short words. No hyphens and no double spaces in anything a user reads.
 * **Fonts.** Avoid the ones common in generated apps, such as Inter, Poppins, Roboto, Geist
   and Space Grotesk.
@@ -132,7 +141,7 @@ maintenance here, so each screen must be quick to understand and hard to get wro
 * Never put white text on the orange. Its contrast is about 3 to 1, too low to read outdoors.
   Roast on orange is 5.8 to 1.
 * No state is orange, so a button never looks like a warning.
-* Fonts are Anek Latin and Anek Tamil, awaiting a final yes.
+* The font is Anek Latin, bundled with the app. Its Tamil partner is ready for later.
 
 ## How the key parts work
 
@@ -146,11 +155,14 @@ Simulated errors for a 12 x 6 m board, with careful taps:
 
 | Method | Distance | Width error | Lean error |
 |---|---|---|---|
-| Measured distance | 20 m | 0.2 m | 0.8 degrees |
-| Phone only, scaled from the height it is held at | 12 m | 1.0 m | 0.5 degrees |
-| Phone only | 20 m | 1.5 m | 0.8 degrees |
+| Measured distance | 20 m | Under 0.4 m | 0.8 degrees |
+| Phone only, scaled from the height it is held at | 10 m | 0.7 to 0.9 m | 0.5 degrees |
+| Phone only | 14 m | 1.1 m | 0.6 degrees |
+| Phone only, tilt known | 20 m | 1.5 m | 0.8 degrees |
+| Phone only, tilt not known | 20 m | 2.4 m | Not given |
 
-So a citizen's photo can confirm only large breaches, about 14.5 m against a 12 m limit.
+A photo taken with the phone's own camera gives no tilt, so the last row is what citizens get
+from far away. Their photos can confirm only large breaches, about 15.5 m against a 12 m limit.
 Anything closer goes to a technician. Step 17 replaces these figures with real ones.
 
 ### What kind of board is it?
@@ -164,7 +176,7 @@ Different rules apply, so this comes first. Rules are from the
 | Temporary banner | At most six days. Permission number at the bottom, characters at least 25 mm high | 339 |
 | Hoarding | Licensee, number, period and size at the lower right | 322, 326(35) |
 
-Only hoarding rules are in the code so far. Banner and shop sign rules are added in step 5.
+All three have their own rulebook in `backend/hoarding/rulebooks/`, plus one for highways.
 
 ### Boards with no licence number
 
@@ -272,18 +284,18 @@ whole thing and fix it before going on.
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
 | 1 | `docs`: scope and order of work | | The team agrees | Done |
-| 2 | `feat(chennai)`: boundary, zones, roads, shelters | 1 | A point returns its zone and road | Next |
-| 3 | `feat(registry)`: boards, reports, visits, logs | 2 | A board shows its history | Next |
-| 4 | `feat(measure)`: five taps to size, gap and lean | 1 | Correct on simulated photos | Next |
-| 5 | `feat(match)`: board type, nearest board, temporary IDs | 3, 4 | Unregistered boards are caught | Next |
+| 2 | `feat(chennai)`: boundary, zones, roads, shelters | 1 | A point returns its zone and road | Zones done. Roads and shelters come with the map |
+| 3 | `feat(registry)`: boards, reports, visits, logs | 2 | A board shows its history | Done |
+| 4 | `feat(measure)`: five taps to size, gap and lean | 1 | Correct on simulated photos | Done |
+| 5 | `feat(match)`: board type, nearest board, temporary IDs | 3, 4 | Unregistered boards are caught | Done |
 
 ### Stage 2. Three interfaces
 
 | Step | Commit | Needs | Done when | Status |
 |---|---|---|---|---|
-| 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | To do |
-| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | To do |
-| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | To do |
+| 6 | `feat(citizen)`: check and report, faces blurred | 5 | A phone sends a report | Done |
+| 7 | `feat(corporation)`: map, queue, board page | 3, 6, map references | The report appears on the map | Dashboard in progress. Map waits for references |
+| 8 | `feat(technician)`: jobs, measuring, checklist | 5, 7 | A visit updates the log | In progress |
 
 **Gate A. The core loop.** Citizen reports, technician measures, corporation decides.
 
@@ -346,12 +358,13 @@ If time runs short, drop from the bottom: 18, 15, 14, 13. Never drop a gate.
 | Damage suggestions | [SigLIP](https://github.com/google-research/big_vision) | Apache 2.0 |
 | Licence numbers and brands | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | Apache 2.0 |
 | Matching before and after photos | [LightGlue](https://github.com/cvg/LightGlue) | Apache 2.0 |
-| Blurring faces | [deface](https://github.com/ORB-HD/deface) | MIT |
+| Blurring faces | OpenCV's built in face and number plate finders | Apache 2.0 |
+| Icons | [Lucide](https://lucide.dev), plus our own state shapes | ISC |
 | Map | [MapLibre](https://github.com/maplibre/maplibre-gl-js) with [OpenFreeMap](https://openfreemap.org) | BSD style |
 | 3D | [three.js](https://github.com/mrdoob/three.js) | MIT |
 | Wind forecast | [Open Meteo](https://open-meteo.com) | Free for non commercial use |
 | Building heights | [Google Open Buildings](https://sites.research.google/gr/open-buildings/temporal) | CC BY 4.0 |
-| Zones | [OpenCity](https://data.opencity.in/dataset/gcc-ward-information/resource/chennai-gcc-zones-map---2022) | Public domain |
+| Zones | [DataMeet](https://github.com/datameet/Municipal_Spatial_Data) | CC BY SA 2.5 India |
 
 Do not copy code from Ultralytics YOLO (AGPL), ARTapeMeasure (GPL) or QES (GPL) unless we accept
 their sharing terms. FluidX3D limits use to research, education or personal projects, so we
@@ -369,7 +382,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Tape or laser for technicians? | Tape. It costs little and needs no battery |
 | What does a Chennai licence number look like? | Unknown. Needs photos of real panels before step 13 |
 | Who owns which track? | Not decided |
-| Fonts? | Anek Latin and Anek Tamil |
+| Do staff need to sign in? | Not for the demo. Needed before any public address |
 | What should the map look like? | Waiting for references |
 
 ## Rules we keep to
@@ -397,3 +410,6 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Full plan recorded here, with status for each step |
 | 17 Dec 2026 | Added design rules, the Apple Maps feel and a stop for map references |
 | 17 Dec 2026 | Colours set: eggshell and bright orange |
+| 17 Dec 2026 | Steps 3 to 6 built. English only for the first build. Font confirmed |
+| 17 Dec 2026 | A closer look now needs 85% certainty, so fewer legal boards are flagged |
+| 17 Dec 2026 | Design guide written. People without a location can pick a street |

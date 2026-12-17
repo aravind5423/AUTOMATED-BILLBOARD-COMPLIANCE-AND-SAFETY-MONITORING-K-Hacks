@@ -1,22 +1,25 @@
 # Architecture
 
 ```
-photo ──> measure ──> Observation ──┬──> rules ────> findings with clause numbers
-          (to build)                ├──> physics ──> failure speed, fall zone
-                                    └──> fees ─────> licence fee lost
-                                                         │
-                                      POST /api/assess <─┘
-                                             │
-                                  3D wind tunnel, notice
+citizen ──> check ──┬─> measure ─> rules ──┐
+                    ├─> match ─> register ─┼─> answer ──> report ──> job
+                    └─> damage ────────────┘                          │
+                                                                      v
+corporation <── board page <── log <── visit <── measure, checklist <── technician
+     │              │
+ decision       physics and fees ──> 3D wind tunnel
 ```
 
 ## The contract
 
-Everything meets at one object, `Observation` in `backend/hoarding/models.py`. Vision
+Each check is in `inspect.py`. It is the only place that changes a board, so the log is complete.
+
+For the law and the wind, everything meets at one object, `Observation` in `backend/hoarding/models.py`. Vision
 produces it. Rules, physics and the 3D view consume it. Agree changes with the team first.
 
 ```json
 {
+  "kind": "hoarding",
   "zone": "urban",
   "width_m":  {"value": 15.0, "sigma": 0.4},
   "height_m": {"value": 9.0,  "sigma": 0.3},
@@ -56,4 +59,5 @@ the measured board creates that same load. The constant `k` cancels, so we never
 This ignores safety margins in the original design, gust dynamics, the frame and the soil.
 Extra safety margin would make the true failure speed higher. Decay would make it lower.
 
-**One process, one laptop.** FastAPI serves both the API and the 3D page.
+**One process, one laptop.** FastAPI serves the API and the pages, and SQLite holds the
+register. The pages are plain HTML, CSS and JavaScript with no build step.
