@@ -1,0 +1,35 @@
+/* Requests for a new board. The shared look is in /shared/app.css. */
+.home{padding-top:clamp(24px,5vh,48px);gap:22px} .home h1{font-size:40px;line-height:1.05;max-width:12ch} .lead{font-size:20px;line-height:1.45;max-width:34ch}
+.how{list-style:none;margin:0;padding:0;counter-reset:n}
+.how li{counter-increment:n;display:flex;gap:16px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)} .how li:last-child{border-bottom:1px solid var(--line)}
+.how li::before{content:counter(n);font-weight:700;font-size:22px;width:20px;text-align:center}
+
+/* Choosing the place: the map moves under a pin that stays in the middle */
+.place{flex:1;display:flex;flex-direction:column;gap:12px;padding:12px 20px 16px}
+.place h1{font-size:24px}
+.spot{position:relative;flex:1;min-height:320px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#f6f0e2;isolation:isolate}
+.spot .ground{position:absolute!important;inset:0} .spot canvas:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+.spot .stake{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;color:var(--orange);filter:drop-shadow(0 3px 3px #4a372066)}
+.spot .keys{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--round);box-shadow:var(--shadow);overflow:hidden}
+.keys button{width:48px;height:48px;display:grid;place-items:center;border:0;background:none;cursor:pointer;touch-action:manipulation} .keys button+button{border-top:1px solid var(--line)}
+.credit{position:absolute;right:0;bottom:0;padding:2px 8px;font-size:13px;color:var(--soft);background:#fffaf0d9;border-top-left-radius:8px} .credit a{text-decoration:none}
+.jump{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.jump .btn{min-height:52px}
+
+/* The plan: what we suggest, what you want, and how the two compare */
+.phone.wide{max-width:1080px}
+.plan{display:grid;gap:28px;padding:20px 20px 28px} .plan section{display:flex;flex-direction:column;gap:16px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px} .fields .all{grid-column:1/-1}
+dl.tips{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin:0} .tips dt{color:var(--soft)} .tips dd{margin:0;text-align:right;font-weight:600}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px} .checks li{display:grid;grid-template-columns:22px 1fr;gap:2px 10px;line-height:1.4}
+.checks li>*{grid-column:2} .checks li>svg{grid-column:1;grid-row:1;margin-top:2px}
+.kinds{display:grid;gap:8px} .kinds .choice{min-height:52px}
+.kinds legend{margin-bottom:8px}
+.brief{display:block;padding:2px 0 6px;text-decoration:none} .brief:empty{display:none}
+@media(min-width:900px){.plan{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:start} .plan .live{position:sticky;top:20px}
+  .wide .actions{flex-direction:row-reverse;justify-content:flex-start} .wide .actions .btn{width:auto;min-width:220px} .wide .actions{align-items:center;gap:24px} .brief{padding:0}}
+
+.code{font-size:34px;font-weight:700;font-stretch:110%;letter-spacing:.04em;line-height:1.1}
+.answer{color:#fff;background:var(--c);border-radius:14px;padding:20px} .answer h1{font-size:28px} .answer p{margin-top:6px}
+.quote{border-left:3px solid var(--line);padding-left:12px;overflow-wrap:anywhere;white-space:pre-line}
+.steps{list-style:none;margin:0;padding:0} .steps li{position:relative;padding:0 0 22px 28px} .steps li::before{content:"";position:absolute;left:3px;top:7px;width:10px;height:10px;border-radius:50%;background:var(--ink)} .steps li::after{content:"";position:absolute;left:7px;top:21px;bottom:-3px;width:2px;background:var(--line)} .steps li:last-child::after{display:none}

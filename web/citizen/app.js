@@ -67,6 +67,7 @@ const screens = {
         <ol class="how"><li>Stand where you can see the whole board</li><li>Mark its corners on the photo</li><li>See the answer and report it</li></ol>
         ${problemLine}
         <p><a href="#track">Track a report you sent</a></p>
+        <a class="card ask" href="/request/">${raw(icon('plus', 26))}<span><b>Request a new billboard</b><span class="soft small">See what is allowed at a place and ask the corporation for permission.</span></span>${raw(icon('next', 22))}</a>
         <input class="sr" type="file" accept="image/*" capture="environment" data-camera tabindex="-1" aria-hidden="true">
         <input class="sr" type="file" accept="image/*" data-gallery tabindex="-1" aria-hidden="true">
       </div>`,
