@@ -14,6 +14,9 @@ BOOKS = Path(__file__).parent / "rulebooks"
 
 # Call a violation only when we are this sure. Below it, ask for a closer look.
 SURE = 0.95
+# Legal boards are usually built right up to the limit, so half of them measure slightly over.
+# Asking for a closer look below this would send technicians to boards with nothing wrong.
+LIKELY = 0.85
 # Hand measurements are not exact either: ignore excess smaller than 1 cm.
 TOLERANCE_M = 0.01
 
@@ -38,7 +41,7 @@ def chance_over(m: Measured, limit: float) -> float:
 
 def _compare(name: str, m: Measured, limit: float) -> tuple[Status, str]:
     p = chance_over(m, limit)
-    status = Status.VIOLATION if p >= SURE else Status.REVIEW if p >= 0.5 else Status.PASS
+    status = Status.VIOLATION if p >= SURE else Status.REVIEW if p >= LIKELY else Status.PASS
     margin = f" ± {m.sigma:.1f}" if m.sigma else ""
     return status, f"{name} {m.value:.1f}{margin} m, limit {limit:g} m, {p:.0%} likely over"
 
@@ -69,7 +72,7 @@ def _max_area(rule: dict, o: Observation) -> tuple[Status, str]:
     area = Measured(value=w.value * h.value, sigma=hypot(w.sigma * h.value, h.sigma * w.value))
     p = chance_over(area, rule["limit"])
     # Being bigger only ends the exemption. It does not prove there is no licence.
-    status = Status.REVIEW if p >= 0.5 else Status.PASS
+    status = Status.REVIEW if p >= LIKELY else Status.PASS
     return status, f"Area {area.value:.1f} sq m, exempt up to {rule['limit']:g} sq m"
 
 

@@ -21,9 +21,15 @@ def test_board_exactly_at_the_limit_passes(oversized):
 
 
 def test_small_excess_with_large_error_asks_for_review(oversized):
-    oversized.width_m = Measured(value=12.3, sigma=0.5)
+    oversized.width_m = Measured(value=12.7, sigma=0.5)
     oversized.height_m = Measured(value=5, sigma=0.1)
     assert by_id(oversized)["size-by-road"].status == Status.REVIEW
+
+
+def test_legal_board_measured_slightly_over_is_left_alone(oversized):
+    oversized.width_m = Measured(value=12.1, sigma=0.2)
+    oversized.height_m = Measured(value=6, sigma=0.1)
+    assert by_id(oversized)["size-by-road"].status == Status.PASS
 
 
 @pytest.mark.parametrize("road,limit", [(9.1, 8), (15, 8), (15.1, 10), (30, 10), (30.1, 12)])

@@ -39,8 +39,9 @@ checks it against the gazette and plain code gives the verdict. The same board a
 the same answer.
 
 **Size limits use probability.** A board measured at 12.3 m against a 12 m limit may be
-legal if the error is 0.5 m. We call a violation only at 95% confidence. Between 50% and
-95% we ask for a closer measurement.
+legal if the error is 0.5 m. We call a violation only at 95% confidence. Between 85% and
+95% we ask for a closer measurement. Legal boards are usually built right up to the limit, so
+a lower bar would send technicians to boards with nothing wrong.
 
 **Failure speed compares two boards.** Wind force grows with the square of wind speed. The
 tipping load is that force times the height of the board's centre:
