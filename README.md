@@ -59,6 +59,12 @@ choose **Record delivery** and enter the date on the proof of receipt. Older rec
 their sent date and wait for confirmation. For licensed hoardings the server calculates
 the reply date in Chennai time. Other notices have no automatic reply date.
 
+For removal, open a board with a notice. Choose **Approve a reference photo** and mark the
+four board corners clockwise from the top left. Save the outline, then choose **Verify removal**.
+Use a new photo from the same viewpoint. Look at both images before you confirm. The comparison
+checks landmarks and visible changes. It cannot prove when a photo was taken or detect every
+obstruction. An unmatched view leaves the case open.
+
 ## Where things live
 
 | Path | Purpose |

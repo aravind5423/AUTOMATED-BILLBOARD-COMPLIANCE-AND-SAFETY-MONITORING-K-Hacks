@@ -343,7 +343,7 @@ browser with a drawn photo. Still to do: the same run on real phones with a real
 | 13 | `feat(identify)`: read the licence number | 5 | Works on real licence panels | To do |
 | 14 | `feat(foliage)`: greenery before and after | 8 | A cut tree is flagged | To do |
 | 15 | `feat(health)`: AI suggests damage, a person confirms | 6 | Tested on real photos | To do |
-| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | Draft and reply deadline built. Removal proof pending |
+| 16 | `feat(notice)`: draft notice, deadlines, removal proof | 7, 8 | A notice downloads | Draft, reply deadline and removal review built. Field validation in step 17 |
 
 ### Stage 5. Make it dependable
 
@@ -450,3 +450,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Step 16 started. Officers can download a PDF draft and track the reply period from receipt |
 | 17 Dec 2026 | Match landmarks outside the board with OpenCV for offline use without downloading model weights |
 | 17 Dec 2026 | The API requires a matched site photo and officer confirmation before recording removal |
+| 17 Dec 2026 | Tested removal in Chrome with drawn streets. A different street failed and the matching view closed the case |

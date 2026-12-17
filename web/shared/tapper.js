@@ -17,10 +17,11 @@ const ZOOM = 3;
 /**
  * @param {HTMLElement} host  Empty element to fill.
  * @param {{id: string, width: number, height: number, url: string}} photo
- * @param {{points?: object, onChange?: (points: object, next: object|null) => void}} options
+ * @param {{points?: object, cornersOnly?: boolean, onChange?: (points: object, next: object|null) => void}} options
  *   next is the step still to do, or null when all five are placed.
  */
-export function createTapper(host, photo, { points: saved = {}, onChange = () => {} } = {}) {
+export function createTapper(host, photo, { points: saved = {}, cornersOnly = false, onChange = () => {} } = {}) {
+  const steps = cornersOnly ? STEPS.slice(0, 4) : STEPS;
   const points = { ...saved };
   host.classList.add('tapper');
   const canvas = document.createElement('canvas');
@@ -32,7 +33,7 @@ export function createTapper(host, photo, { points: saved = {}, onChange = () =>
   const image = new Image();
   let scale = 1, held = null, active = null, finger = null;
 
-  const next = () => STEPS.find((s) => !points[s.key]) ?? null;
+  const next = () => steps.find((s) => !points[s.key]) ?? null;
   const changed = () => { draw(); onChange({ ...points }, next()); };
 
   function fit() {
@@ -71,7 +72,7 @@ export function createTapper(host, photo, { points: saved = {}, onChange = () =>
       const [, , br, bl] = corners;
       line([[(br[0] + bl[0]) / 2, (br[1] + bl[1]) / 2], points.foot]);
     }
-    for (const { key } of STEPS) {
+    for (const { key } of steps) {
       if (!points[key]) continue;
       const [x, y] = points[key].map((v) => v * scale);
       pen.beginPath(); pen.arc(x, y, key === active ? 11 : 9, 0, 7);
@@ -112,7 +113,7 @@ export function createTapper(host, photo, { points: saved = {}, onChange = () =>
     if (held) return; // ignore a second finger
     finger = at(e);
     let best = null, gap = NEAR;
-    for (const { key } of STEPS) {
+    for (const { key } of steps) {
       if (!points[key]) continue;
       const away = Math.hypot(points[key][0] * scale - finger[0], points[key][1] * scale - finger[1]);
       if (away < gap) { gap = away; best = key; }
@@ -156,7 +157,7 @@ export function createTapper(host, photo, { points: saved = {}, onChange = () =>
   return {
     /** Take back the last point placed. */
     undo() {
-      const last = STEPS.filter((s) => points[s.key]).pop();
+    const last = steps.filter((s) => points[s.key]).pop();
       if (last) { delete points[last.key]; active = null; changed(); }
     },
     destroy() { watch.disconnect(); host.replaceChildren(); host.classList.remove('tapper'); },

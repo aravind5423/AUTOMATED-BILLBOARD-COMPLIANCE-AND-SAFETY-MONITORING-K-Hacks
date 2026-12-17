@@ -2,6 +2,7 @@
 import { $, $$, KINDS, PROBLEMS, STATES, api, busy, day, html, icon, metres, photoUrl, raw, rupees, size,
   stateIcon, stateTag, toast, when } from '/shared/app.js';
 import * as wind from './wind.js';
+import { evidence, reviewPhotos } from './evidence.js';
 
 const EVERY = 30000;
 const DAY = 86400000;
@@ -452,7 +453,7 @@ function drawFilters() {
 
 /* The open board. Each part repaints by itself, so a refresh never disturbs the rest. */
 
-const PARTS = ['top', 'risk', 'summary', 'photo', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
+const PARTS = ['top', 'risk', 'summary', 'photo', 'evidence', 'size', 'fee', 'wind', 'findings', 'visit', 'reports', 'past', 'licence', 'acts'];
 
 function drawPanel() {
   el.panel.hidden = !here.id;
@@ -485,6 +486,7 @@ function drawPanel() {
   }
   part('summary', summary(b), 'part first');
   part('photo', b.photo && html`<button class="shot" type="button" data-photo="${b.photo}" data-key="photo"><img src="${photoUrl(b.photo)}" alt="Latest photo of board ${b.id}" width="640"><span>See the whole photo</span></button>`, 'part joined');
+  part('evidence', evidence(b));
   part('size', sizes(b));
   part('fee', fee(b));
   part('wind', strength(b));
@@ -646,11 +648,7 @@ const ACTIONS = {
     says: (b) => [`This adds ${b.id} to the technician job list. The job stays open until a visit is sent in.`],
     done: (b) => `${b.id} is on the technician job list.`,
   },
-  removed: {
-    button: 'Mark as taken down', go: 'Mark as taken down', doing: 'Saving',
-    says: (b) => [`This records that ${b.id} is no longer standing and takes it off your list.`, b.job && 'Its open technician job will close too.'],
-    done: (b) => `${b.id} is marked as taken down.`,
-  },
+  removed: { button: 'Verify removal' },
   no_action: {
     button: 'Close with no action', go: 'Close with no action', doing: 'Closing',
     says: (b) => [`This takes ${b.id} off your list and sets its state to "${b.registered ? STATES.ok : STATES.closed}".`,
@@ -712,6 +710,13 @@ async function downloadDraft(button) {
 
 function ask(action) {
   const b = full.get(here.id);
+  if (action === 'removed' || action === 'reference') {
+    return reviewPhotos(el.ask, b, action === 'removed', async (message) => {
+      toast(message);
+      await readBoard(b.id);
+      await refresh();
+    });
+  }
   const a = ACTIONS[action];
   const delivery = action === 'notice_received';
   el.ask.innerHTML = html`<form>
@@ -762,6 +767,7 @@ document.addEventListener('click', (event) => {
   const hit = (name) => event.target.closest(`[data-${name}]`);
   let on;
   if ((on = hit('act'))) ask(on.dataset.act);
+  else if (hit('reference')) ask('reference');
   else if ((on = hit('draft'))) downloadDraft(on);
   else if ((on = hit('photo'))) enlarge(on.dataset.photo);
   else if ((on = hit('close'))) on.closest('dialog').close();

@@ -167,6 +167,15 @@ summary svg{transform:rotate(90deg);transition:transform .12s} details[open]>sum
 .acts .wait-for{display:flex;gap:10px;line-height:1.35} .acts .wait-for svg{margin-top:1px}
 
 /* Dialogs */
+.evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px}
+.evidence figure,.review figure{margin:0;min-width:0}
+.evidence .shot img,.review .shot img{object-fit:contain;aspect-ratio:4/3}
+.evidence figcaption,.review figcaption{font-size:15px;color:var(--soft);margin-top:5px}
+#ask.review{width:min(760px,calc(100vw - 32px))}
+.review input[type=file]{max-width:100%;min-height:48px}
+.review input::file-selector-button{min-height:48px;border:1px solid var(--ink);border-radius:10px;background:var(--shade);font:inherit;cursor:pointer}
+.review [data-confirm]{display:grid;gap:12px}
+.review [data-guide]:empty,.review [data-area]:empty{display:none}
 dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);padding:0;width:min(500px,calc(100vw - 32px));max-height:calc(100dvh - 32px);box-shadow:0 12px 48px #211a1440}
 dialog::backdrop{background:#211a1480}
 #ask form{padding:26px;display:flex;flex-direction:column;gap:18px} #ask .row{flex-wrap:wrap} #ask textarea{border-width:1px;min-height:88px} #ask .btn{font-size:17px;min-height:50px}
