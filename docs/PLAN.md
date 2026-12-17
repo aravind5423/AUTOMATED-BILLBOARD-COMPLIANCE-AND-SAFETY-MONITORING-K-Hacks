@@ -110,7 +110,29 @@ maintenance here, so each screen must be quick to understand and hard to get wro
 * **Fonts.** Avoid the ones common in generated apps, such as Inter, Poppins, Roboto, Geist
   and Space Grotesk.
 
-Three colour and font systems are under review. The choice is recorded here once made.
+### Colours and fonts
+
+| Role | Colour | Use |
+|---|---|---|
+| Eggshell | `#F7F1E3` | Screens |
+| Shell shade | `#ECE2CD` | Panels and the officer's sidebar |
+| Bright orange | `#F76B2D` | The main action and the open page, nothing else |
+| Roast | `#211A14` | Text, including text on orange |
+| Soft roast | `#5F5346` | Secondary text |
+
+| State | Colour | Shape |
+|---|---|---|
+| Breaks a rule | `#A3102F` | Octagon with a cross |
+| Needs a technician | `#6E2A78` | Diamond with a mark |
+| Wind risk | `#1F4FA3` | Wind lines |
+| Not registered | `#1C1C1C` | Dashed ring |
+| Trees disturbed | `#48620F` | Leaf |
+| No problem found | `#17693B` | Circle with a tick |
+
+* Never put white text on the orange. Its contrast is about 3 to 1, too low to read outdoors.
+  Roast on orange is 5.8 to 1.
+* No state is orange, so a button never looks like a warning.
+* Fonts are Anek Latin and Anek Tamil, awaiting a final yes.
 
 ## How the key parts work
 
@@ -347,7 +369,7 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | Tape or laser for technicians? | Tape. It costs little and needs no battery |
 | What does a Chennai licence number look like? | Unknown. Needs photos of real panels before step 13 |
 | Who owns which track? | Not decided |
-| Which colour and font system? | Three options shown, none chosen |
+| Fonts? | Anek Latin and Anek Tamil |
 | What should the map look like? | Waiting for references |
 
 ## Rules we keep to
@@ -374,3 +396,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Added boards with no licence number, the street simulation and a free camera |
 | 17 Dec 2026 | Full plan recorded here, with status for each step |
 | 17 Dec 2026 | Added design rules, the Apple Maps feel and a stop for map references |
+| 17 Dec 2026 | Colours set: eggshell and bright orange |
