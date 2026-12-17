@@ -48,6 +48,31 @@ and the streets of boards outside the sample.
 
 Run the tests with `python -m pytest` from `backend`, and `node --test web/tests/*.mjs` for the simulation.
 
+## Run a potential accident scenario
+
+Open a board on the dashboard and choose **Simulate this street**. The 18 seeded pins are
+fictional, including their sizes and certificates. Roads and building outlines come from
+OpenStreetMap. A pin does not verify that an actual sign is standing there.
+
+1. Pick a local forecast hour or enter an IST time, gust, wind direction and rainfall.
+   Changing the time alone labels a custom projection. Select a forecast hour to load the
+   corresponding weather. Rain affects the scene and report. Base strength is a separate input.
+2. Check the dimensions and structure. The viewer uses a photo measurement if available,
+   then licence dimensions, then an example. A technician can record a ground mounted frame,
+   true bearing and optional mass from drawings under **Structure for simulation** on a visit.
+   The latest recorded survey supplies these defaults. Changes in the viewer are temporary.
+3. Choose **Run the storm**, pause or scrub the replay, then **View report**. Download a
+   self contained HTML file or use **Print or save PDF**. Changing an input retires the report.
+
+Try the [Anna Salai vehicle scenario](http://localhost:8000/simulation/?board=TEY%200142&gust=220&from=161&rain=14&at=2026-12-18T15:00)
+on an unchanged sample register. This extreme custom projection uses a 220 km/h gust from
+161° and 14 mm of precipitation in an hour. These links set weather only. The current board
+record supplies the structure. For a ground impact, select KOD 0057 and **Very severe cyclone**.
+
+The report estimates motion up to the first modeled contact. Traffic is synthetic.
+The estimates support inspection planning and cannot certify safety or establish actual loss.
+See [the model and limitations](docs/PLAN.md#the-street-simulation).
+
 ## Rehearse the photo checks
 
 From `backend`, run `python -m tests.evidence_demo` instead of the usual server command.

@@ -245,7 +245,8 @@ It recreates the real place around a board, 150 m in every direction.
 
 1. Load building outlines, roads, flyovers, trees and bus stops from OpenStreetMap, and building
    heights from Google Open Buildings.
-2. Place the board at its real position and size.
+2. Place the board at its register coordinates. The initial 18 boards and all their records
+   are fictional. Prefer a measured size, then a licensed size, then a labelled example.
 3. Take wind from the forecast, a slider or a named storm, from any direction.
 4. Work out the flow in 3 m boxes with the [Röckle method](https://gmd.copernicus.org/articles/16/5703/2023/):
    start from rules for the slow air around each building, then correct the whole field so no air
@@ -266,8 +267,37 @@ Known limits:
 * Google measured its 1.5 m height error in North America, Europe and Japan, not India. The images
   are from June 2023. Places fetched later have no satellite heights, only floors or an estimate.
 * It shows average wind. Trees and sudden gusts are not included.
-* Flyover heights (6.5 m a level) and the way a board faces are assumed. Nobody records them.
+* Flyover heights use 6.5 m a level. A technician can record the front bearing, support type
+  and optional total mass during a visit. Without a survey, bearing follows the nearby road,
+  supports depend on face width and mass defaults to an example of 2,000 kg.
 * Shelter from buildings is shown but never counted. Extra speed from them is counted.
+
+### Scenario inputs and first contact
+
+`GET /api/boards/{board_id}/forecast` reads the selected forecast cell from the existing
+cache. [Open-Meteo](https://open-meteo.com/en/docs) provides the preceding hour's maximum
+gust and total precipitation plus wind direction at the hour. The direction is a proxy for
+the gust. The simulation treats precipitation as rain. Unknown precipitation stays unknown.
+The timestamp identifies the scenario. Replay seconds represent a synthetic gust ramp.
+
+The model tests base load against the certificate or a labelled hypothetical rating. It
+does not infer structural strength from frame appearance or rainfall. After release, a
+uniform face and full height posts rotate about a fixed base. Panel mass shares of 75% for
+a pole, 70% for twin posts and 60% for a braced frame are illustrative assumptions.
+The [drag equation](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/)
+uses air density 1.2 kg/m³ and an assumed coefficient of 1.2 with relative wind at the face
+centre. [Rotational energy](https://openstax.org/books/university-physics-volume-1/pages/10-4-moment-of-inertia-and-rotational-kinetic-energy)
+is half the moment of inertia times angular speed squared, evaluated just before contact.
+
+The first contact can be the ground, a sampled mapped building or a synthetic vehicle box.
+Building checks sample every 0.25 m along the fall and at most 0.5 m across the face, with
+additional samples at posts. Small obstacles can be missed. Vehicle checks use the same
+routes and replay time as the renderer at 60 samples per second. Road overlap estimates
+distance along the fall direction. The bus stop screen extends the projected rectangle
+by 2 m. These distances are display and screening assumptions, never regulatory setbacks.
+The model excludes foundation fracture, flyover contact, brace detail, the strength of
+objects struck, debris trajectories, injuries, repair cost and subsequent collisions.
+Particle effects illustrate contact. The printable report stays in the browser.
 
 ### The simulation viewer
 
@@ -462,3 +492,4 @@ Phone location and motion sensors need a secure link, so we use a free Cloudflar
 | 17 Dec 2026 | Technician visits now check for greenery changes and keep tree reviews separate from board decisions |
 | 17 Dec 2026 | Tree reviews appear in Today, All boards and on the map. Officers compare the photos and record a decision |
 | 17 Dec 2026 | Added a repeatable local rehearsal with separate sample data for removal and greenery |
+| 17 Dec 2026 | Added surveyed supports, local hourly weather, traffic contacts, impact effects and printable scenario reports |
