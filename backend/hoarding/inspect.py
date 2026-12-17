@@ -365,13 +365,29 @@ def decide(store: Store, board_id: str, action: Decision, note: str) -> dict:
 
 def is_urgent(store: Store, board: dict) -> bool:
     """Are parts hanging loose, as far as the last visit and any later report say?"""
+    return Problem.LOOSE in open_problems(store, board)
+
+
+def open_problems(store: Store, board: dict) -> set[Problem]:
+    """Damage nobody has cleared yet, from the last visit and any report after it."""
     if board["state"] not in (State.BREAKS_RULE, State.NOT_REGISTERED, State.NEEDS_TECHNICIAN):
-        return False
+        return set()
     last = next(iter(store.visits(board["id"])), None)
-    if last and Problem.LOOSE in last["data"]["problems"]:
-        return True
-    return any(Problem.LOOSE in r["request"]["problems"] for r in store.reports(board["id"])
-               if last is None or r["at"] > last["at"])
+    found = set(last["data"]["problems"]) if last else set()
+    for r in store.reports(board["id"]):
+        if last is None or r["at"] > last["at"]:
+            found |= set(r["request"]["problems"])
+    return {Problem(p) for p in found}
+
+
+def failure_wind_of(store: Store, board: dict) -> float | None:
+    """Expected failure wind from the newest size we know. None without a stability certificate."""
+    if not board["certificate"]:
+        return None
+    cert, size = Certificate(**board["certificate"]), latest_measurement(store, board["id"])
+    if size:
+        return physics.failure_wind(size["width_m"]["value"], size["height_m"]["value"], size["clear_m"]["value"], cert)
+    return cert.design_wind_kmh
 
 
 def latest_news(store: Store, board_id: str) -> dict | None:
@@ -400,7 +416,7 @@ def details(store: Store, board_id: str) -> dict:
     w, h, gap = ((size["width_m"]["value"], size["height_m"]["value"], size["clear_m"]["value"]) if size
                  else (cert["width_m"], cert["height_m"], cert["clear_m"]) if cert else (None, None, None))
     too_big = bool(cert and size) and against_licence(Measurement(**size), cert) is Status.VIOLATION
-    fails = physics.failure_wind(w, h, gap, Certificate(**cert)) if cert and w else None
+    fails = failure_wind_of(store, board)
     visits = store.visits(board_id)
     due = None
     if board["notice_at"]:

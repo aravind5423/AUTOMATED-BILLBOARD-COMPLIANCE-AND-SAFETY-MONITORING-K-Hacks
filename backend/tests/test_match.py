@@ -5,7 +5,7 @@ from hoarding.match import Outcome, match, plain
 from hoarding.models import Measured
 from hoarding.store import Store
 
-TEY_0142 = (13.0405, 80.2480)
+TEY_0142 = (13.04037, 80.24735)
 
 
 @pytest.fixture
@@ -22,7 +22,7 @@ def add(boards, board_id, lat, lon, registered=1, width=12.0):
 
 
 def test_location_alone_finds_the_board(boards):
-    m = match(boards, 13.0406, 80.2481, "hoarding")
+    m = match(boards, 13.0405, 80.2474, "hoarding")
     assert (m.outcome, m.board_id) == (Outcome.NUMBER_MISSING, "TEY 0142")
 
 
@@ -51,7 +51,7 @@ def test_second_report_joins_the_same_unregistered_board(boards):
 
 
 def test_size_separates_two_close_boards(boards):
-    add(boards, "TEY 0900", 13.0405, 80.24805, width=4)
+    add(boards, "TEY 0900", 13.04037, 80.24740, width=4)
     assert match(boards, *TEY_0142, "hoarding").outcome == Outcome.AMBIGUOUS
     assert match(boards, *TEY_0142, "hoarding", width=Measured(value=12)).board_id == "TEY 0142"
     assert match(boards, *TEY_0142, "hoarding", width=Measured(value=4)).board_id == "TEY 0900"
