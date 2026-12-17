@@ -133,3 +133,9 @@ def test_assess_still_joins_rules_physics_and_fees(client, oversized):
 
 def test_serves_the_wind_tunnel(client):
     assert "Hoarding wind tunnel" in client.get("/simulation/").text
+
+
+def test_streets_can_be_picked_by_hand(client):
+    streets = client.get("/api/streets").json()
+    assert streets and set(streets[0]) == {"street", "zone_name", "lat", "lon"}
+    assert [s["street"] for s in streets] == sorted(s["street"] for s in streets)

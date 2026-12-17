@@ -143,6 +143,12 @@ def create_app(data: Path | None = None) -> FastAPI:
                 "zone_name": board["zone_name"], "state": board["state"],
                 "steps": [{"at": s["at"], "text": s["text"]} for s in reversed(steps) if s["who"] != "Citizen"]}
 
+    @app.get("/api/streets")
+    def streets() -> list[dict]:
+        """Streets with a registered board, for people whose phone cannot give a location."""
+        return sorted(({"street": b["street"], "zone_name": b["zone_name"], "lat": b["lat"], "lon": b["lon"]}
+                       for b in store.boards() if b["registered"]), key=lambda s: s["street"])
+
     # Technician
     def job_card(job: dict) -> dict:
         b = store.board(job["board_id"])
