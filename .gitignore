@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node, if the frontend gets a build step
+node_modules/
+dist/
+
+# Secrets and local data never go in the repo
+.env
+*.db
+uploads/
+
+# Model weights are large: download them, do not commit them
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+.DS_Store
+.vscode/
+.idea/
